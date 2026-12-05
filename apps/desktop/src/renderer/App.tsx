@@ -1,19 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowUpToLine,
   Check,
   CheckCheck,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Crosshair,
   FolderOpen,
   GripVertical,
   Image as ImageIcon,
+  MessageSquareText,
+  Minus,
   Moon,
-  Package,
   Plus,
   RotateCcw,
+  Send,
   Sun,
   Trash2
 } from 'lucide-react';
@@ -243,8 +242,8 @@ function FloatingHub() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'open' | 'needs_reconfirm' | 'resolved'>('all');
   const [exportPreview, setExportPreview] = useState<ExportBundle | null>(null);
-  const [exportTab, setExportTab] = useState<'bundle' | 'orca' | 'claude'>('bundle');
-  const [orcaAgents, setOrcaAgents] = useState<Array<{ orcaSessionId: string; kind: 'chat' | 'terminal'; agent: string; state: string; repo: string; workspace: string; title: string }>>([]);
+  const [exportTab, setExportTab] = useState<'orca' | 'claude' | 'bundle'>('orca');
+  const [orcaAgents, setOrcaAgents] = useState<Array<{ orcaSessionId: string; kind: 'chat' | 'terminal'; terminalHandle?: string | null; agent: string; state: string; repo: string; workspace: string; title: string }>>([]);
   const [orcaAvailable, setOrcaAvailable] = useState<boolean | null>(null);
   const [selectedOrcaId, setSelectedOrcaId] = useState('');
   const [claudeProjectPath, setClaudeProjectPath] = useState('');
@@ -331,7 +330,7 @@ function FloatingHub() {
                     void window.hrb.minimizeHubToTray();
                   }}
                 >
-                  <ArrowUpToLine size={14} />
+                  <Minus size={14} />
                 </button>
               </div>
             </div>
@@ -412,14 +411,6 @@ function FloatingHub() {
               <div style={{ display: 'flex', gap: 5 }}>
                 <button
                   type="button"
-                  className={`btn ${exportTab === 'bundle' ? 'btn-cobalt' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 11.5 }}
-                  onClick={() => setExportTab('bundle')}
-                >
-                  폴더 / ZIP
-                </button>
-                <button
-                  type="button"
                   className={`btn ${exportTab === 'orca' ? 'btn-cobalt' : ''}`}
                   style={{ padding: '4px 10px', fontSize: 11.5 }}
                   onClick={() => {
@@ -441,6 +432,14 @@ function FloatingHub() {
                   }}
                 >
                   Claude Code
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${exportTab === 'bundle' ? 'btn-cobalt' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: 11.5 }}
+                  onClick={() => setExportTab('bundle')}
+                >
+                  복사 · 저장
                 </button>
               </div>
 
@@ -478,11 +477,23 @@ function FloatingHub() {
                     저장 루트: {state?.settings.exportRootDir}
                   </div>
                   <pre className="preview-pre">{exportPreview.reviewMd}</pre>
-                  <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between', flexWrap: 'wrap' }}>
                     <button type="button" className="btn" onClick={() => setExportPreview(null)}>
                       뒤로
                     </button>
                     <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-inline-icon"
+                        onClick={async () => {
+                          await window.hrb.copyAllMarkdown({ excludeAbsolutePaths: excludeAbs });
+                          flash('Markdown + 캡처 폴더 경로 복사 완료');
+                          setExportPreview(null);
+                        }}
+                      >
+                        <Copy size={12} />
+                        <span>전체 복사</span>
+                      </button>
                       <button
                         type="button"
                         className="btn"
@@ -515,7 +526,7 @@ function FloatingHub() {
                           }
                         }}
                       >
-                        ZIP 내보내기
+                        ZIP
                       </button>
                     </div>
                   </div>
@@ -566,7 +577,7 @@ function FloatingHub() {
                     </button>
                     <button
                       type="button"
-                      className="btn btn-coral"
+                      className="btn btn-coral btn-inline-icon"
                       disabled={sending || !selectedOrcaId}
                       onClick={async () => {
                         const target = orcaAgents.find((a) => a.orcaSessionId === selectedOrcaId);
@@ -575,6 +586,7 @@ function FloatingHub() {
                         const res = await window.hrb.sendToOrca({
                           orcaSessionId: target.orcaSessionId,
                           kind: target.kind,
+                          terminalHandle: target.terminalHandle,
                           options: { excludeAbsolutePaths: excludeAbs },
                           autoResolve: autoResolveOnSend
                         });
@@ -583,7 +595,8 @@ function FloatingHub() {
                         if (res.ok) setExportPreview(null);
                       }}
                     >
-                      {sending ? '전송 중...' : 'Orca로 보내기'}
+                      <Send size={13} />
+                      <span>{sending ? '전송 중...' : 'Orca로 보내기'}</span>
                     </button>
                   </div>
                 </>
@@ -645,7 +658,7 @@ function FloatingHub() {
                     </button>
                     <button
                       type="button"
-                      className="btn btn-cobalt"
+                      className="btn btn-cobalt btn-inline-icon"
                       disabled={sending}
                       onClick={async () => {
                         setSending(true);
@@ -660,7 +673,8 @@ function FloatingHub() {
                         if (res.ok) setExportPreview(null);
                       }}
                     >
-                      {sending ? '전송 중...' : 'Claude Code로 보내기'}
+                      <Send size={13} />
+                      <span>{sending ? '전송 중...' : 'Claude Code로 보내기'}</span>
                     </button>
                   </div>
                 </>
@@ -756,30 +770,20 @@ function FloatingHub() {
                 )}
               </div>
 
-              <div style={{ padding: '10px 12px', borderTop: '1px solid var(--hud-divider)', display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-inline-icon"
-                  style={{ flex: 1, borderRadius: 10, justifyContent: 'center' }}
-                  onClick={async () => {
-                    await window.hrb.copyAllMarkdown({ excludeAbsolutePaths: excludeAbs });
-                    flash('전체 Markdown + 캡처 폴더 경로 복사 완료');
-                  }}
-                >
-                  <Copy size={13} />
-                  <span>전체 복사</span>
-                </button>
+              <div style={{ padding: '10px 12px', borderTop: '1px solid var(--hud-divider)', display: 'flex' }}>
                 <button
                   type="button"
                   className="btn btn-coral btn-inline-icon"
-                  style={{ flex: 1, borderRadius: 10, justifyContent: 'center' }}
+                  style={{ flex: 1, borderRadius: 11, justifyContent: 'center', padding: '9px 12px', fontSize: 12.5 }}
                   onClick={async () => {
                     const preview = await window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs });
                     setExportPreview(preview);
+                    setExportTab('orca');
+                    void loadOrcaAgents();
                   }}
                 >
-                  <Package size={13} />
-                  <span>내보내기 · 전송</span>
+                  <Send size={14} />
+                  <span>전달하기 (Orca · Claude · 복사/저장)</span>
                 </button>
               </div>
             </>
@@ -791,26 +795,24 @@ function FloatingHub() {
         <span className="pill-grip" aria-hidden="true">
           <GripVertical size={13} />
         </span>
-        <span className={`pill-count ${activeCount === 0 ? 'empty' : ''}`} title={`열림 코멘트 ${activeCount}건`}>
-          {activeCount}
-        </span>
         <button
           type="button"
           className="icon-btn cobalt"
-          title="주석 시작"
-          aria-label="주석 시작"
+          title="화면 주석 시작"
+          aria-label="화면 주석 시작"
           onClick={() => void window.hrb.triggerAnnotate()}
         >
           <Crosshair size={15} />
         </button>
         <button
           type="button"
-          className={`icon-btn ${drawerOpen ? '' : 'accent'}`}
-          title={drawerOpen ? '검토 패널 접기' : '검토 패널 펼치기'}
-          aria-label={drawerOpen ? '검토 패널 접기' : '검토 패널 펼치기'}
+          className={`icon-btn ${drawerOpen ? 'accent' : ''}`}
+          title={drawerOpen ? `코멘트 목록 접기 (${activeCount}건)` : `코멘트 목록 열기 (${activeCount}건)`}
+          aria-label={`코멘트 목록 (${activeCount}건)`}
           onClick={() => toggleDrawer(!drawerOpen)}
         >
-          {drawerOpen ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+          <MessageSquareText size={15} />
+          {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
         </button>
         <button
           type="button"
@@ -822,7 +824,7 @@ function FloatingHub() {
             void window.hrb.minimizeHubToTray();
           }}
         >
-          <ArrowUpToLine size={14} />
+          <Minus size={15} />
         </button>
       </div>
     </div>

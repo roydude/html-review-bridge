@@ -9,6 +9,7 @@ const execFileAsync = promisify(execFile);
 export interface OrcaAgentSummary {
   orcaSessionId: string;
   kind: 'chat' | 'terminal';
+  terminalHandle?: string | null;
   agent: string;
   state: string;
   repo: string;
@@ -84,6 +85,7 @@ export function parseOrcaAgentListJson(stdout: string): OrcaAgentSummary[] {
     .map((a) => ({
       orcaSessionId: String(a.orcaSessionId),
       kind: (a.kind === 'chat' ? 'chat' : 'terminal') as 'chat' | 'terminal',
+      terminalHandle: null,
       agent: String(a.agent ?? 'agent'),
       state: String(a.state ?? 'unknown'),
       repo: String(a.repo ?? ''),
@@ -94,20 +96,119 @@ export function parseOrcaAgentListJson(stdout: string): OrcaAgentSummary[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+export interface ParsedOrcaTerminal {
+  handle: string;
+  paneKey: string;
+  title: string;
+  repo: string;
+  branch: string;
+  agent: string;
+  connected: boolean;
+  writable: boolean;
+  lastOutputAt: number;
+}
+
+export function parseOrcaTerminalListJson(stdout: string): ParsedOrcaTerminal[] {
+  const parsed = JSON.parse(stdout) as {
+    ok?: boolean;
+    result?: { terminals?: Array<Record<string, unknown>> };
+  };
+  const raw = parsed?.result?.terminals ?? [];
+  return raw
+    .filter((t) => typeof t.handle === 'string')
+    .map((t) => {
+      const worktreePath = String(t.worktreePath ?? '');
+      const repo = worktreePath ? path.basename(worktreePath) : '';
+      const tabId = String(t.tabId ?? '');
+      const leafId = String(t.leafId ?? '');
+      return {
+        handle: String(t.handle),
+        paneKey: tabId && leafId ? `${tabId}:${leafId}` : '',
+        title: String(t.title ?? repo ?? 'Terminal'),
+        repo,
+        branch: String(t.branch ?? '').replace(/^refs\/heads\//, ''),
+        agent: String(t.agentIdentity ?? 'terminal'),
+        connected: t.connected !== false,
+        writable: t.writable !== false,
+        lastOutputAt: Number(t.lastOutputAt ?? 0)
+      };
+    });
+}
+
+export function mergeLiveOrcaTargets(
+  agentListStdout: string | null,
+  terminalListStdout: string | null
+): OrcaAgentSummary[] {
+  const targets: OrcaAgentSummary[] = [];
+  const agentsByPane = new Map<string, Record<string, unknown>>();
+
+  if (agentListStdout) {
+    try {
+      const parsed = JSON.parse(agentListStdout) as {
+        result?: { agents?: Array<Record<string, unknown>> };
+      };
+      for (const a of parsed?.result?.agents ?? []) {
+        if (typeof a.paneKey === 'string') {
+          agentsByPane.set(a.paneKey, a);
+        }
+        if (a.kind === 'chat' && typeof a.orcaSessionId === 'string') {
+          targets.push({
+            orcaSessionId: String(a.orcaSessionId),
+            kind: 'chat',
+            terminalHandle: null,
+            agent: String(a.agent ?? 'chat'),
+            state: String(a.state ?? 'ready'),
+            repo: String(a.repo ?? a.workspace ?? ''),
+            workspace: String(a.workspace ?? ''),
+            title: String(a.title ?? a.workspace ?? 'Orca Chat'),
+            updatedAt: Number(a.updatedAt ?? 0)
+          });
+        }
+      }
+    } catch {
+      // Ignore malformed agent list JSON
+    }
+  }
+
+  if (terminalListStdout) {
+    try {
+      const terminals = parseOrcaTerminalListJson(terminalListStdout);
+      for (const term of terminals) {
+        if (!term.connected || !term.writable) continue;
+        const matchedAgent = term.paneKey ? agentsByPane.get(term.paneKey) : undefined;
+        targets.push({
+          orcaSessionId: matchedAgent?.orcaSessionId ? String(matchedAgent.orcaSessionId) : term.handle,
+          kind: 'terminal',
+          terminalHandle: term.handle,
+          agent: matchedAgent?.agent ? String(matchedAgent.agent) : term.agent,
+          state: matchedAgent?.state ? String(matchedAgent.state) : 'connected',
+          repo: matchedAgent?.repo ? String(matchedAgent.repo) : term.repo,
+          workspace: matchedAgent?.workspace ? String(matchedAgent.workspace) : term.branch,
+          title: matchedAgent?.title ? String(matchedAgent.title) : term.title,
+          updatedAt: Math.max(Number(matchedAgent?.updatedAt ?? 0), term.lastOutputAt)
+        });
+      }
+    } catch {
+      // Ignore malformed terminal list JSON
+    }
+  }
+
+  return targets.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
 export async function listOrcaAgents(): Promise<OrcaDiscoveryResult> {
   const exe = resolveOrcaExecutable();
   if (!exe) {
     return { available: false, executable: null, agents: [], reason: 'Orca CLI를 찾을 수 없습니다.' };
   }
-  try {
-    const { stdout } = await execFileAsync(exe, ['agent', 'list', '--json'], {
-      timeout: 6000,
-      maxBuffer: 2 * 1024 * 1024,
-      env: buildExecEnv()
-    });
-    const agents = parseOrcaAgentListJson(stdout);
-    return { available: true, executable: exe, agents };
-  } catch (err) {
+  const env = buildExecEnv();
+  const [agentRes, termRes] = await Promise.allSettled([
+    execFileAsync(exe, ['agent', 'list', '--json'], { timeout: 6000, maxBuffer: 2 * 1024 * 1024, env }),
+    execFileAsync(exe, ['terminal', 'list', '--json'], { timeout: 6000, maxBuffer: 2 * 1024 * 1024, env })
+  ]);
+
+  if (agentRes.status === 'rejected' && termRes.status === 'rejected') {
+    const err = agentRes.reason;
     return {
       available: false,
       executable: exe,
@@ -115,6 +216,13 @@ export async function listOrcaAgents(): Promise<OrcaDiscoveryResult> {
       reason: err instanceof Error ? err.message : 'Orca에 연결할 수 없습니다.'
     };
   }
+
+  const agents = mergeLiveOrcaTargets(
+    agentRes.status === 'fulfilled' ? agentRes.value.stdout : null,
+    termRes.status === 'fulfilled' ? termRes.value.stdout : null
+  );
+
+  return { available: true, executable: exe, agents };
 }
 
 export function buildAgentHandoffPrompt(bundleDir: string, commentCount: number, customNote?: string): string {
@@ -134,6 +242,7 @@ export function buildAgentHandoffPrompt(bundleDir: string, commentCount: number,
 export async function sendBundleToOrca(params: {
   orcaSessionId: string;
   kind: 'chat' | 'terminal';
+  terminalHandle?: string | null;
   bundleDir: string;
   reviewMdPath: string;
   commentCount: number;
@@ -146,12 +255,12 @@ export async function sendBundleToOrca(params: {
 
   const env = buildExecEnv();
   const prompt = buildAgentHandoffPrompt(params.bundleDir, params.commentCount, params.customNote);
-  const fullId = params.orcaSessionId.startsWith('orca_session_id:')
-    ? params.orcaSessionId
-    : `orca_session_id:${params.orcaSessionId}`;
 
   try {
     if (params.kind === 'chat') {
+      const fullId = params.orcaSessionId.startsWith('orca_session_id:')
+        ? params.orcaSessionId
+        : `orca_session_id:${params.orcaSessionId}`;
       await execFileAsync(exe, ['agent', 'send', fullId, prompt, '--json'], {
         timeout: 10000,
         env
@@ -163,22 +272,24 @@ export async function sendBundleToOrca(params: {
       };
     }
 
-    // For terminal agents, resolve their terminal handle via `orca agent show` and mail via orchestration send
-    const { stdout: showOut } = await execFileAsync(exe, ['agent', 'show', fullId, '--json'], {
-      timeout: 6000,
-      env
-    });
-    const showParsed = JSON.parse(showOut) as { result?: { terminalHandle?: string; handle?: string; agent?: { terminalHandle?: string; handle?: string } } };
-    const handle =
-      showParsed?.result?.terminalHandle ||
-      showParsed?.result?.handle ||
-      showParsed?.result?.agent?.terminalHandle ||
-      showParsed?.result?.agent?.handle;
+    let handle = params.terminalHandle || (params.orcaSessionId.startsWith('term_') ? params.orcaSessionId : null);
+
+    // Fallback lookup from live terminal list if caller didn't pass handle
+    if (!handle) {
+      const { stdout: termOut } = await execFileAsync(exe, ['terminal', 'list', '--json'], {
+        timeout: 6000,
+        maxBuffer: 2 * 1024 * 1024,
+        env
+      });
+      const liveTerms = parseOrcaTerminalListJson(termOut).filter((t) => t.connected && t.writable);
+      const matched = liveTerms.find((t) => t.handle === params.orcaSessionId);
+      handle = matched?.handle ?? null;
+    }
 
     if (!handle) {
       return {
         ok: false,
-        message: '터미널 에이전트 핸들을 찾지 못했습니다. 폴더 경로를 클립보드에 복사했습니다.',
+        message: '해당 터미널이 이미 종료되었거나 비활성 상태입니다. 번들 경로를 클립보드에 복사했습니다.',
         bundleDir: params.bundleDir
       };
     }

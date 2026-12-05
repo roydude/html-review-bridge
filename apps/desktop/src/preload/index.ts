@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('hrb', {
   sendToOrca: (payload: {
     orcaSessionId: string;
     kind: 'chat' | 'terminal';
+    terminalHandle?: string | null;
     options?: ExportOptions;
     customNote?: string;
     autoResolve?: boolean;

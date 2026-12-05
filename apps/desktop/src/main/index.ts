@@ -114,17 +114,23 @@ function watchSessionFile(canonicalPath: string): void {
 }
 
 function createTrayIcon(): Electron.NativeImage {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
-    <circle cx="9" cy="9" r="7.2" fill="none" stroke="black" stroke-width="1.5"/>
-    <path d="M6.4 6.5 L4.2 9 L6.4 11.5 M11.6 6.5 L13.8 9 L11.6 11.5" fill="none" stroke="black" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="9" cy="9" r="1.8" fill="black"/>
-  </svg>`;
-  const img = nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
-  img.setTemplateImage(true);
-  return img;
+  const candidates = [
+    path.join(process.resourcesPath ?? '', 'trayTemplate.png'),
+    path.resolve(__dirname, '../../resources/trayTemplate.png')
+  ];
+  for (const p of candidates) {
+    if (p && existsSync(p)) {
+      const img = nativeImage.createFromPath(p);
+      if (!img.isEmpty()) {
+        img.setTemplateImage(true);
+        return img;
+      }
+    }
+  }
+  return nativeImage.createEmpty();
 }
 
-const HUB_COLLAPSED = { width: 178, height: 58 };
+const HUB_COLLAPSED = { width: 158, height: 54 };
 const HUB_EXPANDED = { width: 440, height: 650 };
 
 function updateTrayBadge(): void {
@@ -133,10 +139,11 @@ function updateTrayBadge(): void {
   const count = active
     ? store.getComments(active.id).filter((c) => c.status === 'open' || c.status === 'needs_reconfirm').length
     : 0;
+  // Keep macOS Menu Bar clean (crisp template icon only; show count in tooltip)
   if (process.platform === 'darwin') {
-    tray.setTitle(count > 0 ? ` ${count}` : '');
+    tray.setTitle('');
   }
-  tray.setToolTip(count > 0 ? `HTML Review Bridge (열림 ${count}건)` : 'HTML Review Bridge');
+  tray.setToolTip(count > 0 ? `HTML Review Bridge (열림 코멘트 ${count}건)` : 'HTML Review Bridge');
 }
 
 function notifyHubUpdated(): void {
@@ -543,7 +550,7 @@ function registerIpcHandlers(): void {
     'hrb:send-to-orca',
     async (
       _evt,
-      payload: { orcaSessionId: string; kind: 'chat' | 'terminal'; options?: ExportOptions; customNote?: string; autoResolve?: boolean }
+      payload: { orcaSessionId: string; kind: 'chat' | 'terminal'; terminalHandle?: string | null; options?: ExportOptions; customNote?: string; autoResolve?: boolean }
     ) => {
       const active = store.getActiveSession();
       if (!active) return { ok: false, message: '활성 검토 세션이 없습니다.', bundleDir: '' };
@@ -552,6 +559,7 @@ function registerIpcHandlers(): void {
       const res = await sendBundleToOrca({
         orcaSessionId: payload.orcaSessionId,
         kind: payload.kind,
+        terminalHandle: payload.terminalHandle,
         bundleDir: exported.outputDir,
         reviewMdPath: exported.reviewMdPath,
         commentCount: exported.includedCommentIds.length,

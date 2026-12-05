@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildAgentHandoffPrompt, buildMcpConfigSnippet, parseOrcaAgentListJson } from '../src/main/agent-bridge.js';
+import { buildAgentHandoffPrompt, buildMcpConfigSnippet, mergeLiveOrcaTargets, parseOrcaAgentListJson } from '../src/main/agent-bridge.js';
 import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from '../src/main/exporter.js';
 import { decodeNativeMessages, encodeNativeMessage, generateNativeManifest } from '../src/main/native-bridge.js';
 import { hashFileSha256, ReviewStore } from '../src/main/store.js';
@@ -186,6 +186,36 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
     expect(list[0].orcaSessionId).toBe('s-new');
     expect(list[0].kind).toBe('chat');
     expect(list[1].kind).toBe('terminal');
+  });
+
+  it('merges live Orca chats and connected terminals with real term_ handles while excluding dead sessions', () => {
+    const agentStdout = JSON.stringify({
+      ok: true,
+      result: {
+        agents: [
+          { orcaSessionId: 'dead-term-1', kind: 'terminal', agent: 'claude', state: 'done', repo: 'old', paneKey: 'dead:pane', title: 'Asleep', updatedAt: 500 },
+          { orcaSessionId: 'live-term-agent', kind: 'terminal', agent: 'claude', state: 'done', repo: 'jobda-product', paneKey: 'tab1:leaf1', title: 'Live Terminal', updatedAt: 400 },
+          { orcaSessionId: 'live-chat-1', kind: 'chat', agent: 'claude', state: 'done', workspace: 'BADUGI', title: 'BADUGI', updatedAt: 300 }
+        ]
+      }
+    });
+    const termStdout = JSON.stringify({
+      ok: true,
+      result: {
+        terminals: [
+          { handle: 'term_abc123', tabId: 'tab1', leafId: 'leaf1', worktreePath: '/Users/dev/jobda-product', branch: 'refs/heads/main', title: 'Live Terminal', connected: true, writable: true, lastOutputAt: 450, agentIdentity: 'claude' },
+          { handle: 'term_closed', tabId: 'tab2', leafId: 'leaf2', worktreePath: '/Users/dev/closed', connected: false, writable: false, lastOutputAt: 999 }
+        ]
+      }
+    });
+
+    const targets = mergeLiveOrcaTargets(agentStdout, termStdout);
+    expect(targets).toHaveLength(2);
+    expect(targets[0].kind).toBe('terminal');
+    expect(targets[0].terminalHandle).toBe('term_abc123');
+    expect(targets[0].repo).toBe('jobda-product');
+    expect(targets[1].kind).toBe('chat');
+    expect(targets[1].orcaSessionId).toBe('live-chat-1');
   });
 
   it('generates clean handoff prompt and stdio-only MCP config JSON', () => {
