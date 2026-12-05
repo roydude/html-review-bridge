@@ -28,7 +28,7 @@ function formatSourceLabel(comment: CommentRecord): string {
 function formatSectionLabel(comment: CommentRecord): string {
   const sec = comment.sectionContext;
   if (!sec) {
-    return comment.captureSource === 'screen_overlay' ? '화면 영역 주석 (DOM 미수집)' : '문서 전체';
+    return comment.captureSource === 'screen_overlay' ? '화면 영역 코멘트 (DOM 미수집)' : '문서 전체';
   }
   const parts: string[] = [];
   if (sec.identifier) parts.push(sec.identifier);

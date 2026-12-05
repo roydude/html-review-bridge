@@ -101,6 +101,7 @@ declare global {
       copyText: (text: string) => Promise<boolean>;
       updateSettings: (patch: Record<string, unknown>) => Promise<{ settings: DesktopState['settings']; shortcutRegistered: boolean }>;
       openScreenPermissionSettings: () => Promise<boolean>;
+      openExtensionFolder: () => Promise<{ ok: boolean; path?: string }>;
       triggerAnnotate: () => Promise<void>;
       setHubExpanded: (expanded: boolean) => Promise<boolean>;
       minimizeHubToTray: () => Promise<boolean>;

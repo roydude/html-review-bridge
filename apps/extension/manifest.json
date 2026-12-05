@@ -18,7 +18,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "HTML Review Bridge — 주석 모드 전환"
+    "default_title": "HTML Review Bridge — 코멘트 모드 전환"
   },
   "commands": {
     "toggle-annotate": {
@@ -26,7 +26,7 @@
         "default": "Ctrl+Shift+A",
         "mac": "Command+Shift+A"
       },
-      "description": "현재 탭에서 DOM 주석 모드를 켜거나 끕니다"
+      "description": "현재 탭에서 DOM 코멘트 모드를 켜거나 끕니다"
     }
   },
   "content_scripts": [

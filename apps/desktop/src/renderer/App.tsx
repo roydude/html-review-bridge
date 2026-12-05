@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   CheckCheck,
+  ChevronDown,
   Copy,
   Crosshair,
   FolderOpen,
@@ -189,7 +190,7 @@ function OverlayView() {
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 11.5 }}>
-            <span className="badge badge-coral">영역 주석</span>
+            <span className="badge badge-coral">영역 코멘트</span>
             <span style={{ color: 'var(--hud-text-3)' }}>저장 시 로컬 OCR 자동 추출</span>
           </div>
           <textarea
@@ -339,16 +340,13 @@ function FloatingHub() {
                 <button
                   type="button"
                   className="icon-btn sm"
-                  data-tooltip="최소화"
+                  data-tooltip="목록 접기"
                   data-tooltip-pos="bottom"
                   data-tooltip-align="right"
-                  aria-label="최소화"
-                  onClick={() => {
-                    toggleDrawer(false);
-                    void window.hrb.minimizeHubToTray();
-                  }}
+                  aria-label="코멘트 목록 접기"
+                  onClick={() => toggleDrawer(false)}
                 >
-                  <Minus size={14} />
+                  <ChevronDown size={15} />
                 </button>
               </div>
             </div>
@@ -900,8 +898,8 @@ function FloatingHub() {
         <button
           type="button"
           className="icon-btn cobalt"
-          data-tooltip="화면 주석"
-          aria-label="화면 주석"
+          data-tooltip="화면 코멘트"
+          aria-label="화면 코멘트"
           onClick={() => void window.hrb.triggerAnnotate()}
         >
           <Crosshair size={15} />
@@ -939,6 +937,7 @@ function OnboardingView() {
   const [shortcut, setShortcut] = useState('CommandOrControl+Shift+A');
   const [recording, setRecording] = useState(false);
   const [mcpCopied, setMcpCopied] = useState(false);
+  const [extOpened, setExtOpened] = useState(false);
 
   useEffect(() => {
     void window.hrb.getState().then((s) => {
@@ -959,7 +958,7 @@ function OnboardingView() {
 
       <div className="onboard-card">
         <div style={{ minWidth: 0 }}>
-          <strong style={{ fontSize: 13 }}>1. 주석 호출 단축키</strong>
+          <strong style={{ fontSize: 13 }}>1. 코멘트 호출 단축키</strong>
           <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
             상태: {state?.shortcutRegistered ? '등록됨' : '등록 실패 — 다른 조합을 지정하세요'}
           </p>
@@ -1027,14 +1026,27 @@ function OnboardingView() {
 
       <div className="onboard-card">
         <div>
-          <strong style={{ fontSize: 13 }}>3. [선택] Chrome/Edge DOM 부스터</strong>
-          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
-            확장 없이도 바로 사용할 수 있습니다. DOM 정밀 선택이 필요하면 확장을 추가하고 파일 URL 액세스 허용을 켜세요.
+          <strong style={{ fontSize: 13 }}>3. 브라우저 정밀 선택 연결 (Chrome · Edge)</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)', lineHeight: 1.45 }}>
+            지금처럼 화면 캡처만 써도 충분해요. Chrome/Edge에서 버튼·문구 위치까지 정밀하게 잡으려면 확장 프로그램을 불러와 연결할 수 있어요.
           </p>
         </div>
-        <span className={`badge ${state?.extensionConnected ? 'badge-emerald' : 'badge-cobalt'}`}>
-          {state?.extensionConnected ? '연결됨' : '선택 사항'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {state?.extensionConnected && <span className="badge badge-emerald">연결됨</span>}
+          <button
+            type="button"
+            className="btn"
+            onClick={async () => {
+              const res = await window.hrb.openExtensionFolder();
+              if (res.ok) {
+                setExtOpened(true);
+                setTimeout(() => setExtOpened(false), 2600);
+              }
+            }}
+          >
+            {extOpened ? '폴더 열림 (경로 복사됨)' : '확장 폴더 열기'}
+          </button>
+        </div>
       </div>
 
       <div className="onboard-card">
@@ -1108,7 +1120,7 @@ function OnboardingView() {
 
       <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
         <button type="button" className="btn btn-coral" onClick={() => void window.hrb.hideOnboarding()}>
-          트레이로 숨기기
+          완료
         </button>
       </div>
     </div>

@@ -282,9 +282,9 @@ function setupTray(): void {
     const settings = store.getSettings();
     const hubVisible = Boolean(hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible());
     const menu = Menu.buildFromTemplate([
-      { label: `주석 시작 (${formatMenuShortcut(settings.shortcut)})`, click: () => void triggerAnnotationMode() },
+      { label: `코멘트 남기기 (${formatMenuShortcut(settings.shortcut)})`, click: () => void triggerAnnotationMode() },
       {
-        label: hubVisible ? '플로팅 바 상단으로 숨기기' : '플로팅 바 표시',
+        label: hubVisible ? '플로팅 바 상단 메뉴 바로 숨기기' : '플로팅 바 표시',
         click: () => {
           if (hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible()) {
             hubWindow.hide();
@@ -675,6 +675,21 @@ function registerIpcHandlers(): void {
       void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
     }
     return true;
+  });
+
+  ipcMain.handle('hrb:open-extension-folder', async () => {
+    const candidates = [
+      path.join(process.resourcesPath ?? '', 'extension'),
+      path.resolve(__dirname, '../../../extension/dist')
+    ];
+    for (const dir of candidates) {
+      if (dir && existsSync(dir)) {
+        await shell.openPath(dir);
+        clipboard.writeText(dir);
+        return { ok: true, path: dir };
+      }
+    }
+    return { ok: false };
   });
 
   ipcMain.handle('hrb:trigger-annotate', () => triggerAnnotationMode());
