@@ -7,12 +7,14 @@ import {
   FolderOpen,
   GripVertical,
   Image as ImageIcon,
+  MessageSquarePlus,
   MessageSquareText,
   Minus,
   Moon,
   Plus,
   RotateCcw,
   Send,
+  Settings,
   Sun,
   Trash2
 } from 'lucide-react';
@@ -251,6 +253,9 @@ function FloatingHub() {
   const [sending, setSending] = useState(false);
   const [excludeAbs, setExcludeAbs] = useState(true);
   const [autoResolveOnSend, setAutoResolveOnSend] = useState(true);
+  const [textNoteOpen, setTextNoteOpen] = useState(false);
+  const [textNoteBody, setTextNoteBody] = useState('');
+  const [textNoteTag, setTextNoteTag] = useState<CommentTag>('copy');
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadOrcaAgents = async () => {
@@ -310,7 +315,18 @@ function FloatingHub() {
                 <button
                   type="button"
                   className="icon-btn sm"
-                  title={state?.settings.theme === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환'}
+                  data-tooltip="설정"
+                  data-tooltip-pos="bottom"
+                  aria-label="설정"
+                  onClick={() => void window.hrb.openSettings()}
+                >
+                  <Settings size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  data-tooltip={state?.settings.theme === 'dark' ? '라이트 모드' : '다크 모드'}
+                  data-tooltip-pos="bottom"
                   aria-label="테마 전환"
                   onClick={async () => {
                     const nextTheme = state?.settings.theme === 'dark' ? 'light' : 'dark';
@@ -323,8 +339,10 @@ function FloatingHub() {
                 <button
                   type="button"
                   className="icon-btn sm"
-                  title="상단 메뉴 막대로 최소화"
-                  aria-label="상단 메뉴 막대로 최소화"
+                  data-tooltip="최소화"
+                  data-tooltip-pos="bottom"
+                  data-tooltip-align="right"
+                  aria-label="최소화"
                   onClick={() => {
                     toggleDrawer(false);
                     void window.hrb.minimizeHubToTray();
@@ -377,11 +395,22 @@ function FloatingHub() {
                 ))}
               </div>
               <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  type="button"
+                  className={`icon-btn sm ${textNoteOpen ? 'cobalt' : ''}`}
+                  data-tooltip="메모 추가"
+                  data-tooltip-pos="bottom"
+                  aria-label="캡처 없이 메모 추가"
+                  onClick={() => setTextNoteOpen((v) => !v)}
+                >
+                  <MessageSquarePlus size={14} />
+                </button>
                 {activeCount > 0 && (
                   <button
                     type="button"
                     className="icon-btn sm"
-                    title="열림 코멘트 모두 해결"
+                    data-tooltip="모두 해결"
+                    data-tooltip-pos="bottom"
                     aria-label="모두 해결"
                     onClick={async () => {
                       const res = await window.hrb.resolveAllOpen();
@@ -394,7 +423,9 @@ function FloatingHub() {
                 <button
                   type="button"
                   className="icon-btn sm"
-                  title="새 검토 세션 시작"
+                  data-tooltip="새 검토"
+                  data-tooltip-pos="bottom"
+                  data-tooltip-align="right"
                   aria-label="새 검토 시작"
                   onClick={async () => {
                     await window.hrb.newSession();
@@ -581,7 +612,10 @@ function FloatingHub() {
                     </button>
                     <button
                       type="button"
-                      className="btn btn-coral btn-inline-icon"
+                      className="icon-btn accent"
+                      data-tooltip="Orca로 보내기"
+                      data-tooltip-align="right"
+                      aria-label="Orca로 보내기"
                       disabled={sending || !selectedOrcaId}
                       onClick={async () => {
                         const target = orcaAgents.find((a) => a.orcaSessionId === selectedOrcaId);
@@ -599,8 +633,7 @@ function FloatingHub() {
                         if (res.ok) setExportPreview(null);
                       }}
                     >
-                      <Send size={13} />
-                      <span>{sending ? '전송 중...' : 'Orca로 보내기'}</span>
+                      <Send size={15} />
                     </button>
                   </div>
                 </>
@@ -662,7 +695,10 @@ function FloatingHub() {
                     </button>
                     <button
                       type="button"
-                      className="btn btn-cobalt btn-inline-icon"
+                      className="icon-btn accent"
+                      data-tooltip="Claude Code로 보내기"
+                      data-tooltip-align="right"
+                      aria-label="Claude Code로 보내기"
                       disabled={sending}
                       onClick={async () => {
                         setSending(true);
@@ -677,8 +713,7 @@ function FloatingHub() {
                         if (res.ok) setExportPreview(null);
                       }}
                     >
-                      <Send size={13} />
-                      <span>{sending ? '전송 중...' : 'Claude Code로 보내기'}</span>
+                      <Send size={15} />
                     </button>
                   </div>
                 </>
@@ -686,6 +721,63 @@ function FloatingHub() {
             </div>
           ) : (
             <>
+              {textNoteOpen && (
+                <div className="inline-note-composer">
+                  <textarea
+                    autoFocus
+                    value={textNoteBody}
+                    onChange={(e) => setTextNoteBody(e.target.value)}
+                    placeholder="캡처 없이 남길 코멘트를 입력해 주세요..."
+                    onKeyDown={async (e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && textNoteBody.trim()) {
+                        e.preventDefault();
+                        await window.hrb.addTextComment({ body: textNoteBody, tag: textNoteTag });
+                        setTextNoteBody('');
+                        setTextNoteOpen(false);
+                        flash('텍스트 코멘트를 추가했습니다');
+                      } else if (e.key === 'Escape') {
+                        setTextNoteOpen(false);
+                      }
+                    }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {TAGS.map((t) => (
+                        <button
+                          key={t.value}
+                          type="button"
+                          className={`btn ${textNoteTag === t.value ? 'btn-cobalt' : ''}`}
+                          style={{ padding: '2px 7px', fontSize: 10.5 }}
+                          onClick={() => setTextNoteTag(t.value)}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <button type="button" className="btn" style={{ padding: '3px 9px', fontSize: 11 }} onClick={() => setTextNoteOpen(false)}>
+                        취소
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-coral"
+                        style={{ padding: '3px 9px', fontSize: 11 }}
+                        disabled={!textNoteBody.trim()}
+                        onClick={async () => {
+                          if (!textNoteBody.trim()) return;
+                          await window.hrb.addTextComment({ body: textNoteBody, tag: textNoteTag });
+                          setTextNoteBody('');
+                          setTextNoteOpen(false);
+                          flash('텍스트 코멘트를 추가했습니다');
+                        }}
+                      >
+                        추가
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="drawer-list">
                 {filtered.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--hud-text-3)', fontSize: 12 }}>
@@ -719,26 +811,26 @@ function FloatingHub() {
                       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
                         <button
                           type="button"
-                          className="btn btn-inline-icon"
-                          style={{ padding: '3px 8px', fontSize: 11 }}
-                          title="텍스트와 캡처 경로 함께 복사"
+                          className="icon-btn sm"
+                          data-tooltip="복사"
+                          data-tooltip-align="left"
+                          aria-label="복사"
                           onClick={async () => {
                             const res = await window.hrb.copySingleComment(c.id);
                             flash(
                               res.hasImage
                                 ? `#${c.number} 텍스트+사진 경로 복사 완료`
-                                : `#${c.number} 텍스트 복사됨 (화면 녹화 권한 확인 필요)`
+                                : `#${c.number} 텍스트 복사 완료`
                             );
                           }}
                         >
-                          <Copy size={12} />
-                          <span>복사</span>
+                          <Copy size={13} />
                         </button>
                         {c.capture && (
                           <button
                             type="button"
                             className="icon-btn sm"
-                            title="캡처 PNG 이미지만 클립보드 복사"
+                            data-tooltip="이미지 복사"
                             aria-label="이미지 복사"
                             onClick={async () => {
                               const res = await window.hrb.copySingleImage(c.id);
@@ -751,8 +843,8 @@ function FloatingHub() {
                         <button
                           type="button"
                           className="icon-btn sm"
-                          title={c.status === 'resolved' ? '다시 열기' : '해결 처리'}
-                          aria-label={c.status === 'resolved' ? '다시 열기' : '해결 처리'}
+                          data-tooltip={c.status === 'resolved' ? '다시 열기' : '해결'}
+                          aria-label={c.status === 'resolved' ? '다시 열기' : '해결'}
                           onClick={() =>
                             void window.hrb.updateStatus(c.id, c.status === 'resolved' ? 'open' : 'resolved')
                           }
@@ -762,7 +854,7 @@ function FloatingHub() {
                         <button
                           type="button"
                           className="icon-btn sm"
-                          title="코멘트 삭제"
+                          data-tooltip="삭제"
                           aria-label="삭제"
                           onClick={() => void window.hrb.deleteComment(c.id)}
                         >
@@ -808,8 +900,8 @@ function FloatingHub() {
         <button
           type="button"
           className="icon-btn cobalt"
-          title="화면 주석 시작"
-          aria-label="화면 주석 시작"
+          data-tooltip="화면 주석"
+          aria-label="화면 주석"
           onClick={() => void window.hrb.triggerAnnotate()}
         >
           <Crosshair size={15} />
@@ -817,7 +909,7 @@ function FloatingHub() {
         <button
           type="button"
           className={`icon-btn ${drawerOpen ? 'accent' : ''}`}
-          title={drawerOpen ? `코멘트 목록 접기 (${activeCount}건)` : `코멘트 목록 열기 (${activeCount}건)`}
+          data-tooltip="코멘트 목록"
           aria-label={`코멘트 목록 (${activeCount}건)`}
           onClick={() => toggleDrawer(!drawerOpen)}
         >
@@ -827,8 +919,9 @@ function FloatingHub() {
         <button
           type="button"
           className="icon-btn"
-          title="상단 메뉴 막대로 최소화"
-          aria-label="상단 메뉴 막대로 최소화"
+          data-tooltip="최소화"
+          data-tooltip-align="right"
+          aria-label="최소화"
           onClick={() => {
             if (drawerOpen) toggleDrawer(false);
             void window.hrb.minimizeHubToTray();

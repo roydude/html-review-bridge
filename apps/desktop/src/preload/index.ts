@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('hrb', {
     tag: CommentTag;
     continueAnnotating: boolean;
   }) => ipcRenderer.invoke('hrb:save-screen-comment', payload),
+  addTextComment: (payload: { body: string; tag: CommentTag }) =>
+    ipcRenderer.invoke('hrb:add-text-comment', payload),
+  openSettings: () => ipcRenderer.invoke('hrb:open-settings'),
   attachFile: (filePath: string) => ipcRenderer.invoke('hrb:attach-file', filePath),
   pickLocalFile: () => ipcRenderer.invoke('hrb:pick-local-file'),
   updateStatus: (commentId: string, status: CommentStatus) =>
