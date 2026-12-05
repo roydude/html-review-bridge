@@ -124,17 +124,43 @@ function createTrayIcon(): Electron.NativeImage {
   return img;
 }
 
-function resizeHubWindow(expanded: boolean): void {
-  if (!hubWindow || hubWindow.isDestroyed()) return;
-  const display = screen.getPrimaryDisplay();
-  const width = expanded ? 440 : 390;
-  const height = expanded ? 660 : 76;
-  const x = display.workArea.x + display.workArea.width - width - 18;
-  const y = display.workArea.y + display.workArea.height - height - 18;
-  hubWindow.setBounds({ x, y, width, height }, false);
+const HUB_COLLAPSED = { width: 178, height: 58 };
+const HUB_EXPANDED = { width: 440, height: 650 };
+
+function updateTrayBadge(): void {
+  if (!tray) return;
+  const active = store?.getActiveSession();
+  const count = active
+    ? store.getComments(active.id).filter((c) => c.status === 'open' || c.status === 'needs_reconfirm').length
+    : 0;
+  if (process.platform === 'darwin') {
+    tray.setTitle(count > 0 ? ` ${count}` : '');
+  }
+  tray.setToolTip(count > 0 ? `HTML Review Bridge (열림 ${count}건)` : 'HTML Review Bridge');
 }
 
-function showOrUpdateHub(expanded = true): void {
+function notifyHubUpdated(): void {
+  updateTrayBadge();
+  hubWindow?.webContents.send('hrb:state-updated');
+}
+
+function resizeHubWindow(expanded: boolean): void {
+  if (!hubWindow || hubWindow.isDestroyed()) return;
+  const cur = hubWindow.getBounds();
+  const display = screen.getDisplayMatching(cur);
+  const wa = display.workArea;
+  const target = expanded ? HUB_EXPANDED : HUB_COLLAPSED;
+
+  // Anchor to current bottom-right corner so dragged position persists across collapse/expand
+  const anchorRight = cur.x + cur.width;
+  const anchorBottom = cur.y + cur.height;
+  const x = Math.min(Math.max(wa.x + 8, anchorRight - target.width), wa.x + wa.width - target.width - 8);
+  const y = Math.min(Math.max(wa.y + 8, anchorBottom - target.height), wa.y + wa.height - target.height - 8);
+  hubWindow.setBounds({ x: Math.round(x), y: Math.round(y), width: target.width, height: target.height }, false);
+}
+
+function showOrUpdateHub(expanded = false): void {
+  updateTrayBadge();
   if (hubWindow && !hubWindow.isDestroyed()) {
     hubWindow.webContents.send('hrb:state-updated');
     hubWindow.showInactive();
@@ -142,18 +168,18 @@ function showOrUpdateHub(expanded = true): void {
   }
 
   const display = screen.getPrimaryDisplay();
-  const width = expanded ? 440 : 390;
-  const height = expanded ? 660 : 76;
+  const target = expanded ? HUB_EXPANDED : HUB_COLLAPSED;
   hubWindow = new BrowserWindow({
-    x: display.workArea.x + display.workArea.width - width - 18,
-    y: display.workArea.y + display.workArea.height - height - 18,
-    width,
-    height,
+    x: display.workArea.x + display.workArea.width - target.width - 18,
+    y: display.workArea.y + display.workArea.height - target.height - 18,
+    width: target.width,
+    height: target.height,
     transparent: true,
     frame: false,
     hasShadow: false,
     skipTaskbar: true,
     resizable: false,
+    movable: true,
     alwaysOnTop: true,
     webPreferences: {
       preload: PRELOAD_PATH,
@@ -247,9 +273,20 @@ function setupTray(): void {
 
   const rebuildMenu = () => {
     const settings = store.getSettings();
+    const hubVisible = Boolean(hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible());
     const menu = Menu.buildFromTemplate([
       { label: `주석 시작 (${formatMenuShortcut(settings.shortcut)})`, click: () => void triggerAnnotationMode() },
-      { label: '검토 패널 열기', click: () => showOrUpdateHub() },
+      {
+        label: hubVisible ? '플로팅 바 상단으로 숨기기' : '플로팅 바 표시',
+        click: () => {
+          if (hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible()) {
+            hubWindow.hide();
+          } else {
+            showOrUpdateHub(false);
+          }
+          rebuildMenu();
+        }
+      },
       { type: 'separator' },
       { label: '첫 실행 안내 및 설정', click: () => openOnboardingWindow() },
       { type: 'separator' },
@@ -258,7 +295,8 @@ function setupTray(): void {
     tray?.setContextMenu(menu);
   };
   rebuildMenu();
-  tray.on('click', () => showOrUpdateHub());
+  updateTrayBadge();
+  tray.on('click', () => rebuildMenu());
 }
 
 function registerIpcHandlers(): void {
@@ -351,6 +389,7 @@ function registerIpcHandlers(): void {
       watchSessionFile(updated.canonicalPath);
     }
     hubWindow?.webContents.send('hrb:state-updated');
+    updateTrayBadge();
     return updated;
   });
 
@@ -372,6 +411,7 @@ function registerIpcHandlers(): void {
       store.cleanupExportedBundles({ ignoreGrace: true });
     }
     hubWindow?.webContents.send('hrb:state-updated');
+    updateTrayBadge();
     return updated;
   });
 
@@ -380,20 +420,20 @@ function registerIpcHandlers(): void {
     if (!active) return { count: 0 };
     const count = store.resolveAllOpenInSession(active.id);
     store.cleanupExportedBundles({ ignoreGrace: true });
-    hubWindow?.webContents.send('hrb:state-updated');
+    notifyHubUpdated();
     return { count };
   });
 
   ipcMain.handle('hrb:new-session', () => {
     const session = store.createScreenSession();
-    hubWindow?.webContents.send('hrb:state-updated');
+    notifyHubUpdated();
     return session;
   });
 
   ipcMain.handle('hrb:delete-comment', (_evt, commentId: string) => {
     const ok = store.deleteComment(commentId);
     store.cleanupExportedBundles({ ignoreGrace: true });
-    hubWindow?.webContents.send('hrb:state-updated');
+    notifyHubUpdated();
     return ok;
   });
 
@@ -596,6 +636,11 @@ function registerIpcHandlers(): void {
     resizeHubWindow(expanded);
     return true;
   });
+  ipcMain.handle('hrb:minimize-hub-to-tray', () => {
+    hubWindow?.hide();
+    updateTrayBadge();
+    return true;
+  });
   ipcMain.handle('hrb:hide-onboarding', () => {
     onboardWindow?.close();
     showOrUpdateHub(false);
@@ -619,7 +664,7 @@ app.whenReady().then(() => {
     if (Date.now() - store.getLastFlushAt() < 450) return;
     store.reloadFromDisk();
     store.cleanupExportedBundles({ ignoreGrace: true });
-    hubWindow?.webContents.send('hrb:state-updated');
+    notifyHubUpdated();
   });
 
   cleanupTimer = setInterval(() => {

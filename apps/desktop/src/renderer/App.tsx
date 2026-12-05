@@ -1,4 +1,22 @@
 import React, { useEffect, useState } from 'react';
+import {
+  ArrowUpToLine,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Crosshair,
+  FolderOpen,
+  GripVertical,
+  Image as ImageIcon,
+  Moon,
+  Package,
+  Plus,
+  RotateCcw,
+  Sun,
+  Trash2
+} from 'lucide-react';
 import type { CommentTag, ExportBundle, Rect } from '@html-review-bridge/core';
 import type { DesktopState, SnapshotPayload } from './global.d.js';
 
@@ -292,15 +310,28 @@ function FloatingHub() {
                 </span>
                 <button
                   type="button"
-                  className="btn"
-                  style={{ padding: '3px 8px', fontSize: 11 }}
+                  className="icon-btn sm"
+                  title={state?.settings.theme === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환'}
+                  aria-label="테마 전환"
                   onClick={async () => {
                     const nextTheme = state?.settings.theme === 'dark' ? 'light' : 'dark';
                     await window.hrb.updateSettings({ theme: nextTheme });
                     await reload();
                   }}
                 >
-                  {state?.settings.theme === 'dark' ? '라이트' : '다크'}
+                  {state?.settings.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title="상단 메뉴 막대로 최소화"
+                  aria-label="상단 메뉴 막대로 최소화"
+                  onClick={() => {
+                    toggleDrawer(false);
+                    void window.hrb.minimizeHubToTray();
+                  }}
+                >
+                  <ArrowUpToLine size={14} />
                 </button>
               </div>
             </div>
@@ -320,8 +351,14 @@ function FloatingHub() {
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {state?.activeSession?.relativePath || state?.activeSession?.title || '연결된 HTML 파일 없음'}
               </span>
-              <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => void window.hrb.pickLocalFile()}>
-                파일 연결
+              <button
+                type="button"
+                className="btn btn-inline-icon"
+                style={{ padding: '3px 8px', fontSize: 11, flexShrink: 0 }}
+                onClick={() => void window.hrb.pickLocalFile()}
+              >
+                <FolderOpen size={12} />
+                <span>파일 연결</span>
               </button>
             </div>
 
@@ -343,26 +380,28 @@ function FloatingHub() {
                 {activeCount > 0 && (
                   <button
                     type="button"
-                    className="btn"
-                    style={{ padding: '3px 8px', fontSize: 10.5 }}
+                    className="icon-btn sm"
+                    title="열림 코멘트 모두 해결"
+                    aria-label="모두 해결"
                     onClick={async () => {
                       const res = await window.hrb.resolveAllOpen();
                       flash(`${res.count}건을 일괄 해결 처리했습니다`);
                     }}
                   >
-                    모두 해결
+                    <CheckCheck size={14} />
                   </button>
                 )}
                 <button
                   type="button"
-                  className="btn"
-                  style={{ padding: '3px 8px', fontSize: 10.5 }}
+                  className="icon-btn sm"
+                  title="새 검토 세션 시작"
+                  aria-label="새 검토 시작"
                   onClick={async () => {
                     await window.hrb.newSession();
                     flash('새 검토 세션을 시작했습니다');
                   }}
                 >
-                  새 검토
+                  <Plus size={14} />
                 </button>
               </div>
             </div>
@@ -659,48 +698,57 @@ function FloatingHub() {
                           로컬 OCR: {c.screenContext.ocr.text}
                         </div>
                       )}
-                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
                         <button
                           type="button"
-                          className="btn"
-                          style={{ padding: '2px 8px', fontSize: 11 }}
+                          className="btn btn-inline-icon"
+                          style={{ padding: '3px 8px', fontSize: 11 }}
+                          title="텍스트와 캡처 경로 함께 복사"
                           onClick={async () => {
                             const res = await window.hrb.copySingleComment(c.id);
-                            flash(res.hasImage ? `#${c.number} 텍스트+사진 경로 복사 완료` : `#${c.number} 복사 완료`);
+                            flash(
+                              res.hasImage
+                                ? `#${c.number} 텍스트+사진 경로 복사 완료`
+                                : `#${c.number} 텍스트 복사됨 (화면 녹화 권한 확인 필요)`
+                            );
                           }}
                         >
-                          복사(사진 포함)
+                          <Copy size={12} />
+                          <span>복사</span>
                         </button>
                         {c.capture && (
                           <button
                             type="button"
-                            className="btn"
-                            style={{ padding: '2px 8px', fontSize: 11 }}
+                            className="icon-btn sm"
+                            title="캡처 PNG 이미지만 클립보드 복사"
+                            aria-label="이미지 복사"
                             onClick={async () => {
                               const res = await window.hrb.copySingleImage(c.id);
                               flash(res.ok ? `#${c.number} 캡처 이미지 복사 완료` : '캡처 이미지를 찾을 수 없습니다');
                             }}
                           >
-                            이미지 복사
+                            <ImageIcon size={13} />
                           </button>
                         )}
                         <button
                           type="button"
-                          className="btn"
-                          style={{ padding: '2px 8px', fontSize: 11 }}
+                          className="icon-btn sm"
+                          title={c.status === 'resolved' ? '다시 열기' : '해결 처리'}
+                          aria-label={c.status === 'resolved' ? '다시 열기' : '해결 처리'}
                           onClick={() =>
                             void window.hrb.updateStatus(c.id, c.status === 'resolved' ? 'open' : 'resolved')
                           }
                         >
-                          {c.status === 'resolved' ? '다시 열기' : '해결'}
+                          {c.status === 'resolved' ? <RotateCcw size={13} /> : <Check size={13} />}
                         </button>
                         <button
                           type="button"
-                          className="btn"
-                          style={{ padding: '2px 8px', fontSize: 11 }}
+                          className="icon-btn sm"
+                          title="코멘트 삭제"
+                          aria-label="삭제"
                           onClick={() => void window.hrb.deleteComment(c.id)}
                         >
-                          삭제
+                          <Trash2 size={13} />
                         </button>
                       </div>
                     </div>
@@ -711,25 +759,27 @@ function FloatingHub() {
               <div style={{ padding: '10px 12px', borderTop: '1px solid var(--hud-divider)', display: 'flex', gap: 8 }}>
                 <button
                   type="button"
-                  className="btn"
-                  style={{ flex: 1, borderRadius: 10 }}
+                  className="btn btn-inline-icon"
+                  style={{ flex: 1, borderRadius: 10, justifyContent: 'center' }}
                   onClick={async () => {
                     await window.hrb.copyAllMarkdown({ excludeAbsolutePaths: excludeAbs });
-                    flash('전체 Markdown 복사 완료');
+                    flash('전체 Markdown + 캡처 폴더 경로 복사 완료');
                   }}
                 >
-                  전체 복사
+                  <Copy size={13} />
+                  <span>전체 복사</span>
                 </button>
                 <button
                   type="button"
-                  className="btn btn-coral"
-                  style={{ flex: 1, borderRadius: 10 }}
+                  className="btn btn-coral btn-inline-icon"
+                  style={{ flex: 1, borderRadius: 10, justifyContent: 'center' }}
                   onClick={async () => {
                     const preview = await window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs });
                     setExportPreview(preview);
                   }}
                 >
-                  검토 묶음 내보내기
+                  <Package size={13} />
+                  <span>내보내기 · 전송</span>
                 </button>
               </div>
             </>
@@ -737,16 +787,42 @@ function FloatingHub() {
         </section>
       )}
 
-      <div className="pill-bar glass-surface">
-        <span className="pill-count">{activeCount}</span>
-        <span style={{ fontSize: 12.5, fontWeight: 550, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {state?.activeSession?.fileName || 'HTML Review Bridge'}
+      <div className="pill-bar glass-surface" title="드래그해서 위치를 이동할 수 있습니다">
+        <span className="pill-grip" aria-hidden="true">
+          <GripVertical size={13} />
         </span>
-        <button type="button" className="btn" onClick={() => void window.hrb.triggerAnnotate()}>
-          주석
+        <span className={`pill-count ${activeCount === 0 ? 'empty' : ''}`} title={`열림 코멘트 ${activeCount}건`}>
+          {activeCount}
+        </span>
+        <button
+          type="button"
+          className="icon-btn cobalt"
+          title="주석 시작"
+          aria-label="주석 시작"
+          onClick={() => void window.hrb.triggerAnnotate()}
+        >
+          <Crosshair size={15} />
         </button>
-        <button type="button" className="btn btn-coral" onClick={() => toggleDrawer(!drawerOpen)}>
-          {drawerOpen ? '접기' : '열기'}
+        <button
+          type="button"
+          className={`icon-btn ${drawerOpen ? '' : 'accent'}`}
+          title={drawerOpen ? '검토 패널 접기' : '검토 패널 펼치기'}
+          aria-label={drawerOpen ? '검토 패널 접기' : '검토 패널 펼치기'}
+          onClick={() => toggleDrawer(!drawerOpen)}
+        >
+          {drawerOpen ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title="상단 메뉴 막대로 최소화"
+          aria-label="상단 메뉴 막대로 최소화"
+          onClick={() => {
+            if (drawerOpen) toggleDrawer(false);
+            void window.hrb.minimizeHubToTray();
+          }}
+        >
+          <ArrowUpToLine size={14} />
         </button>
       </div>
     </div>

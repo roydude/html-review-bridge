@@ -98,6 +98,7 @@ declare global {
       openScreenPermissionSettings: () => Promise<boolean>;
       triggerAnnotate: () => Promise<void>;
       setHubExpanded: (expanded: boolean) => Promise<boolean>;
+      minimizeHubToTray: () => Promise<boolean>;
       hideOnboarding: () => Promise<void>;
       onStateUpdated: (cb: () => void) => () => void;
     };
