@@ -57,6 +57,7 @@ declare global {
       updateSettings: (patch: Record<string, unknown>) => Promise<{ settings: DesktopState['settings']; shortcutRegistered: boolean }>;
       openScreenPermissionSettings: () => Promise<boolean>;
       triggerAnnotate: () => Promise<void>;
+      setHubExpanded: (expanded: boolean) => Promise<boolean>;
       hideOnboarding: () => Promise<void>;
       onStateUpdated: (cb: () => void) => () => void;
     };

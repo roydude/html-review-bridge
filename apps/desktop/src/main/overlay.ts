@@ -18,34 +18,49 @@ export function getScreenPermissionStatus(): 'granted' | 'denied' | 'not-determi
   return 'unknown';
 }
 
-export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot | null> {
+export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot> {
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor);
   const { width, height } = display.size;
   const scaleFactor = display.scaleFactor || 1;
 
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: {
-      width: Math.round(width * scaleFactor),
-      height: Math.round(height * scaleFactor)
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: {
+        width: Math.round(width * scaleFactor),
+        height: Math.round(height * scaleFactor)
+      }
+    });
+
+    const matched =
+      sources.find((s) => s.display_id === String(display.id)) ??
+      sources[0];
+
+    if (matched) {
+      const size = matched.thumbnail.getSize();
+      if (size.width > 0 && size.height > 0) {
+        return {
+          displayId: display.id,
+          displayBounds: { ...display.bounds },
+          scaleFactor,
+          dataUrl: matched.thumbnail.toDataURL(),
+          imageWidth: size.width,
+          imageHeight: size.height
+        };
+      }
     }
-  });
+  } catch {
+    // Fall through to live transparent overlay without frozen screenshot
+  }
 
-  const matched =
-    sources.find((s) => s.display_id === String(display.id)) ??
-    sources[0];
-
-  if (!matched) return null;
-
-  const size = matched.thumbnail.getSize();
   return {
     displayId: display.id,
     displayBounds: { ...display.bounds },
     scaleFactor,
-    dataUrl: matched.thumbnail.toDataURL(),
-    imageWidth: size.width,
-    imageHeight: size.height
+    dataUrl: '',
+    imageWidth: 0,
+    imageHeight: 0
   };
 }
 
@@ -55,12 +70,7 @@ export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot | n
 export function cropSnapshotWithContext(
   snapshot: ActiveSnapshot,
   selectionDipRect: Rect
-): { pngBuffer: Buffer; contextCropRect: Rect; highlightNormalizedRect: Rect; width: number; height: number } {
-  const img = nativeImage.createFromDataURL(snapshot.dataUrl);
-  const imgSize = img.getSize();
-  const sx = imgSize.width / Math.max(1, snapshot.displayBounds.width);
-  const sy = imgSize.height / Math.max(1, snapshot.displayBounds.height);
-
+): { pngBuffer: Buffer | null; contextCropRect: Rect; highlightNormalizedRect: Rect; width: number; height: number } {
   const pad = Math.min(180, Math.max(64, Math.round(Math.max(selectionDipRect.width, selectionDipRect.height) * 0.25)));
   const cropX = Math.max(0, Math.round(selectionDipRect.x - pad));
   const cropY = Math.max(0, Math.round(selectionDipRect.y - pad));
@@ -68,6 +78,38 @@ export function cropSnapshotWithContext(
   const cropBottom = Math.min(snapshot.displayBounds.height, Math.round(selectionDipRect.y + selectionDipRect.height + pad));
   const cropW = Math.max(16, cropRight - cropX);
   const cropH = Math.max(16, cropBottom - cropY);
+
+  const highlightNormalizedRect = {
+    x: (selectionDipRect.x - cropX) / cropW,
+    y: (selectionDipRect.y - cropY) / cropH,
+    width: selectionDipRect.width / cropW,
+    height: selectionDipRect.height / cropH
+  };
+
+  if (!snapshot.dataUrl) {
+    return {
+      pngBuffer: null,
+      contextCropRect: { x: cropX, y: cropY, width: cropW, height: cropH },
+      highlightNormalizedRect,
+      width: cropW,
+      height: cropH
+    };
+  }
+
+  const img = nativeImage.createFromDataURL(snapshot.dataUrl);
+  const imgSize = img.getSize();
+  if (imgSize.width === 0 || imgSize.height === 0) {
+    return {
+      pngBuffer: null,
+      contextCropRect: { x: cropX, y: cropY, width: cropW, height: cropH },
+      highlightNormalizedRect,
+      width: cropW,
+      height: cropH
+    };
+  }
+
+  const sx = imgSize.width / Math.max(1, snapshot.displayBounds.width);
+  const sy = imgSize.height / Math.max(1, snapshot.displayBounds.height);
 
   const pxRect = {
     x: Math.max(0, Math.round(cropX * sx)),
@@ -82,12 +124,7 @@ export function cropSnapshotWithContext(
   return {
     pngBuffer: cropped.toPNG(),
     contextCropRect: { x: cropX, y: cropY, width: cropW, height: cropH },
-    highlightNormalizedRect: {
-      x: (selectionDipRect.x - cropX) / cropW,
-      y: (selectionDipRect.y - cropY) / cropH,
-      width: selectionDipRect.width / cropW,
-      height: selectionDipRect.height / cropH
-    },
+    highlightNormalizedRect,
     width: croppedSize.width,
     height: croppedSize.height
   };
@@ -119,6 +156,10 @@ export function createOverlayWindow(preloadPath: string, rendererUrl: string, di
   win.setContentProtection(true);
   win.setAlwaysOnTop(true, 'screen-saver', 1);
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.once('ready-to-show', () => {
+    win.show();
+    win.focus();
+  });
   void win.loadURL(`${rendererUrl}#overlay`);
   return win;
 }

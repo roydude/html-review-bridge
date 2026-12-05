@@ -1,4 +1,7 @@
 import { execFile } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -32,17 +35,44 @@ let lines = observations.compactMap { $0.topCandidates(1).first?.string }
 print(lines.joined(separator: " / "))
 `;
 
+let macOcrBinaryPromise: Promise<string | null> | null = null;
+
+async function ensureMacOcrBinary(): Promise<string | null> {
+  const bundled = path.join(process.resourcesPath ?? '', 'hrb-vision-ocr');
+  if (bundled && existsSync(bundled)) return bundled;
+
+  const cachedBin = path.join(os.tmpdir(), 'hrb-vision-ocr-v1');
+  if (existsSync(cachedBin)) return cachedBin;
+
+  if (!macOcrBinaryPromise) {
+    macOcrBinaryPromise = (async () => {
+      try {
+        const srcPath = path.join(os.tmpdir(), 'hrb-vision-ocr-v1.swift');
+        writeFileSync(srcPath, MACOS_SWIFT_OCR, 'utf8');
+        await execFileAsync('swiftc', ['-O', srcPath, '-o', cachedBin], { timeout: 20000 });
+        return existsSync(cachedBin) ? cachedBin : null;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return macOcrBinaryPromise;
+}
+
 /**
  * Runs 100% offline OS-native OCR on a cropped PNG capture.
  * Never sends image data to any external server.
  */
-export async function runLocalOcr(pngFilePath: string, timeoutMs = 2500): Promise<LocalOcrResult> {
+export async function runLocalOcr(pngFilePath: string, timeoutMs = 4000): Promise<LocalOcrResult> {
   if (process.platform === 'darwin') {
     try {
-      const { stdout } = await execFileAsync('swift', ['-e', MACOS_SWIFT_OCR, pngFilePath], {
-        timeout: timeoutMs,
-        maxBuffer: 256 * 1024
-      });
+      const bin = await ensureMacOcrBinary();
+      const { stdout } = bin
+        ? await execFileAsync(bin, [pngFilePath], { timeout: timeoutMs, maxBuffer: 256 * 1024 })
+        : await execFileAsync('swift', ['-e', MACOS_SWIFT_OCR, pngFilePath], {
+            timeout: Math.max(timeoutMs, 8000),
+            maxBuffer: 256 * 1024
+          });
       const text = stdout.replace(/\s+/g, ' ').trim().slice(0, 200);
       return { text, engine: 'macos-vision', confidence: text ? 0.9 : null };
     } catch {
