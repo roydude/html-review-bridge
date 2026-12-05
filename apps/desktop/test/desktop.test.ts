@@ -113,11 +113,12 @@ describe('ReviewStore & Exporter integration (Korean paths, persistence, immutab
 
     // Simulate app restart with a fresh ReviewStore instance
     const store2 = new ReviewStore(dataDir);
+    expect(store2.getSettings().language).toBe('en');
     const reloadedSession = store2.getActiveSession();
     expect(reloadedSession?.id).toBe(session.id);
     expect(store2.getComments(session.id)).toHaveLength(3);
 
-    // Export folder bundle and verify zero absolute path leaks
+    // Export folder bundle (default English) and verify zero absolute path leaks
     const exportRoot = makeTempDir('hrb-export-');
     const folderRes = exportBundleToFolder(store2, session.id, exportRoot, { excludeAbsolutePaths: true });
     expect(existsSync(folderRes.reviewMdPath)).toBe(true);
@@ -128,9 +129,17 @@ describe('ReviewStore & Exporter integration (Korean paths, persistence, immutab
     const jsonContent = readFileSync(folderRes.reviewJsonPath, 'utf8');
     expect(mdContent).not.toContain(os.homedir());
     expect(jsonContent).not.toContain(os.homedir());
-    expect(mdContent).toContain('#1 [DOM 요소 · 문구]');
-    expect(mdContent).toContain('#2 [화면 캡처 · 레이아웃]');
-    expect(mdContent).toContain('#3 [DOM 요소 · 데이터]');
+    expect(mdContent).toContain('#1 [DOM Element · Copy]');
+    expect(mdContent).toContain('#2 [Screen Capture · Layout]');
+    expect(mdContent).toContain('#3 [DOM Element · Data]');
+
+    // Switch language to Korean and verify localized export
+    store2.updateSettings({ language: 'ko' });
+    const koFolderRes = exportBundleToFolder(store2, session.id, exportRoot, { excludeAbsolutePaths: true });
+    const koMdContent = readFileSync(koFolderRes.reviewMdPath, 'utf8');
+    expect(koMdContent).toContain('#1 [DOM 요소 · 문구]');
+    expect(koMdContent).toContain('#2 [화면 캡처 · 레이아웃]');
+    expect(koMdContent).toContain('#3 [DOM 요소 · 데이터]');
 
     // Export ZIP bundle
     const zipPath = path.join(exportRoot, 'bundle.zip');
@@ -218,10 +227,14 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
     expect(targets[1].orcaSessionId).toBe('live-chat-1');
   });
 
-  it('generates clean handoff prompt and stdio-only MCP config JSON', () => {
-    const prompt = buildAgentHandoffPrompt('/tmp/bundle-1', 4);
-    expect(prompt).toContain('4건');
-    expect(prompt).toContain('/tmp/bundle-1');
+  it('generates clean handoff prompt (English default & Korean option) and stdio-only MCP config JSON', () => {
+    const promptEn = buildAgentHandoffPrompt('/tmp/bundle-1', 4);
+    expect(promptEn).toContain('4 comments');
+    expect(promptEn).toContain('/tmp/bundle-1');
+
+    const promptKo = buildAgentHandoffPrompt('/tmp/bundle-1', 4, undefined, 'ko');
+    expect(promptKo).toContain('4건');
+    expect(promptKo).toContain('/tmp/bundle-1');
 
     const cfg = JSON.parse(buildMcpConfigSnippet('/Applications/HTML Review Bridge.app/Contents/Resources/app/dist/mcp/server.cjs')) as {
       mcpServers: { 'html-review-bridge': { command: string; args: string[] } };
@@ -257,7 +270,7 @@ describe('Single-item image copy, configured exportRootDir, and safe auto-cleanu
     expect(path.dirname(single.outputDir)).toBe(path.resolve(customExportRoot));
     expect(path.basename(single.outputDir)).toMatch(/^review-item-01-/);
     expect(single.imagePath && existsSync(single.imagePath)).toBe(true);
-    expect(single.markdown).toContain('캡처 이미지:');
+    expect(single.markdown).toContain('Screenshot:');
     expect(single.markdown).toContain('comment-01.png');
 
     // While still open, auto-cleanup must NOT delete the folder

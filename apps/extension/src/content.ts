@@ -6,6 +6,7 @@ import {
   isStableId,
   normalizeWhitespace,
   resolveReanchor,
+  type AppLanguage,
   type CommentRecord,
   type CommentTag,
   type ReanchorCandidate,
@@ -17,6 +18,43 @@ import {
   (window as unknown as { __hrbMounted?: boolean }).__hrbMounted = true;
 
   const STORAGE_KEY = `hrb_doc_comments::${location.origin}${location.pathname}`;
+  const LANG: AppLanguage = 'en';
+  const EXT_COPY = {
+    en: {
+      domMode: 'DOM Precision Mode',
+      guide: 'Click = element · Drag = area · Hold Alt = interact · [/] depth',
+      passthrough: 'Page Interact (Passthrough)',
+      passthroughGuide: 'Release Alt/Option to return to comment mode',
+      placeholder: 'Describe what should change...',
+      tags: { copy: 'Copy', layout: 'Layout', data: 'Data', question: 'Question' },
+      copySingle: 'Copy Element',
+      cancel: 'Cancel',
+      save: 'Save',
+      commentsLabel: 'Comments',
+      copyAll: 'Copy All',
+      toggleBtn: 'Comment',
+      mediaHint: 'drag to select area',
+      docFallback: 'Document',
+      areaLabel: (w: number, h: number) => `Area Comment (${w}x${h})`
+    },
+    ko: {
+      domMode: 'DOM 정밀 모드',
+      guide: '클릭=요소 · 드래그=영역 · Alt 홀드=페이지 조작 · [/] 깊이 조절',
+      passthrough: '페이지 조작 (패스스루)',
+      passthroughGuide: 'Alt/Option을 놓으면 코멘트 모드로 복귀합니다',
+      placeholder: '수정할 내용을 입력해 주세요...',
+      tags: { copy: '문구', layout: '레이아웃', data: '데이터', question: '질문' },
+      copySingle: '이 요소만 복사',
+      cancel: '취소',
+      save: '저장',
+      commentsLabel: '코멘트',
+      copyAll: '전체 복사',
+      toggleBtn: '코멘트',
+      mediaHint: '드래그로 영역 지정 권장',
+      docFallback: '문서',
+      areaLabel: (w: number, h: number) => `영역 코멘트 (${w}x${h})`
+    }
+  }[LANG];
 
   const host = document.createElement('div');
   host.setAttribute('data-hrb-host', 'true');
@@ -126,34 +164,34 @@ import {
   const root = document.createElement('div');
   root.innerHTML = `
     <div class="capsule" id="capsule">
-      <span class="badge" id="capsuleBadge">DOM 정밀 모드</span>
-      <span id="capsuleGuide">클릭=요소 · 드래그=영역 · Alt 홀드=페이지 조작 · [/] 깊이 조절</span>
+      <span class="badge" id="capsuleBadge">${EXT_COPY.domMode}</span>
+      <span id="capsuleGuide">${EXT_COPY.guide}</span>
     </div>
     <div class="hover-box" id="hoverBox"><div class="hover-label" id="hoverLabel"></div></div>
     <div class="drag-box" id="dragBox"><div class="drag-size" id="dragSize"></div></div>
     <div class="composer" id="composer">
       <div class="composer-target" id="composerTarget"></div>
-      <textarea id="composerInput" placeholder="수정할 내용을 입력해 주세요..."></textarea>
+      <textarea id="composerInput" placeholder="${EXT_COPY.placeholder}"></textarea>
       <div class="tags" id="tags">
-        <button class="tag-btn active" data-tag="copy" type="button">문구</button>
-        <button class="tag-btn" data-tag="layout" type="button">레이아웃</button>
-        <button class="tag-btn" data-tag="data" type="button">데이터</button>
-        <button class="tag-btn" data-tag="question" type="button">질문</button>
+        <button class="tag-btn active" data-tag="copy" type="button">${EXT_COPY.tags.copy}</button>
+        <button class="tag-btn" data-tag="layout" type="button">${EXT_COPY.tags.layout}</button>
+        <button class="tag-btn" data-tag="data" type="button">${EXT_COPY.tags.data}</button>
+        <button class="tag-btn" data-tag="question" type="button">${EXT_COPY.tags.question}</button>
       </div>
       <div class="actions">
-        <button class="btn" id="copySingleBtn" type="button">이 요소만 복사</button>
+        <button class="btn" id="copySingleBtn" type="button">${EXT_COPY.copySingle}</button>
         <div style="display:flex; gap:6px;">
-          <button class="btn" id="cancelBtn" type="button">취소</button>
-          <button class="btn primary" id="saveBtn" type="button">저장</button>
+          <button class="btn" id="cancelBtn" type="button">${EXT_COPY.cancel}</button>
+          <button class="btn primary" id="saveBtn" type="button">${EXT_COPY.save}</button>
         </div>
       </div>
     </div>
     <div id="pins"></div>
     <div class="pill" id="pill">
       <span class="pill-count" id="pillCount">0</span>
-      <span id="pillLabel">코멘트</span>
-      <button class="btn" id="pillCopyBtn" type="button">전체 복사</button>
-      <button class="btn coral" id="pillToggleBtn" type="button">코멘트</button>
+      <span id="pillLabel">${EXT_COPY.commentsLabel}</span>
+      <button class="btn" id="pillCopyBtn" type="button">${EXT_COPY.copyAll}</button>
+      <button class="btn coral" id="pillToggleBtn" type="button">${EXT_COPY.toggleBtn}</button>
     </div>
   `;
   shadow.appendChild(root);
@@ -225,12 +263,12 @@ import {
     capsule.classList.toggle('open', annotating);
     if (passthrough) {
       capsuleBadge.className = 'badge passthrough';
-      capsuleBadge.textContent = '페이지 조작 (패스스루)';
-      capsuleGuide.textContent = 'Alt/Option을 놓으면 코멘트 모드로 복귀합니다';
+      capsuleBadge.textContent = EXT_COPY.passthrough;
+      capsuleGuide.textContent = EXT_COPY.passthroughGuide;
     } else {
       capsuleBadge.className = 'badge';
-      capsuleBadge.textContent = 'DOM 정밀 모드';
-      capsuleGuide.textContent = '클릭=요소 · 드래그=영역 · Alt 홀드=페이지 조작 · [/] 깊이 조절';
+      capsuleBadge.textContent = EXT_COPY.domMode;
+      capsuleGuide.textContent = EXT_COPY.guide;
     }
   }
 
@@ -431,13 +469,13 @@ import {
   shadow.getElementById('copySingleBtn')?.addEventListener('click', () => {
     const comment = buildDraftComment(composerInput.value.trim());
     if (!comment) return;
-    const md = generateSingleCommentMarkdown(getSessionMeta(), comment, true);
+    const md = generateSingleCommentMarkdown(getSessionMeta(), comment, true, null, LANG);
     navigator.clipboard?.writeText(md).catch(() => {});
     closeComposer();
   });
 
   shadow.getElementById('pillCopyBtn')?.addEventListener('click', () => {
-    const bundle = buildExportBundle(getSessionMeta(), comments, { excludeAbsolutePaths: true });
+    const bundle = buildExportBundle(getSessionMeta(), comments, { excludeAbsolutePaths: true, language: LANG });
     navigator.clipboard?.writeText(bundle.reviewMd).catch(() => {});
   });
 
@@ -482,7 +520,7 @@ import {
     hoverBox.style.height = `${r.height}px`;
     const tag = el.tagName.toLowerCase();
     const isMedia = tag === 'canvas' || tag === 'svg' || tag === 'iframe' || tag === 'video';
-    hoverLabel.textContent = isMedia ? `${tag} · 드래그로 영역 지정 권장` : `${tag} · ${inferSectionFromElement(el).title || '문서'}`;
+    hoverLabel.textContent = isMedia ? `${tag} · ${EXT_COPY.mediaHint}` : `${tag} · ${inferSectionFromElement(el).title || EXT_COPY.docFallback}`;
   }, true);
 
   document.addEventListener('mousedown', (e) => {
@@ -511,7 +549,7 @@ import {
         Math.max(12, Math.abs(dy))
       );
       pendingDraft = { targetType: 'area', element: hoveredEl, rect };
-      openComposer(rect.right, rect.top, `영역 코멘트 (${Math.round(rect.width)}x${Math.round(rect.height)})`);
+      openComposer(rect.right, rect.top, EXT_COPY.areaLabel(Math.round(rect.width), Math.round(rect.height)));
     } else if (hoveredEl) {
       const rect = hoveredEl.getBoundingClientRect();
       const preview = normalizeWhitespace(hoveredEl.textContent || '').slice(0, 40);

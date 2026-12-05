@@ -245,20 +245,30 @@ describe('unified Markdown + JSON export bundle', () => {
     }
   ];
 
-  it('exports both DOM and screen overlay comments while excluding absolute paths', () => {
-    const bundle = buildExportBundle(session, comments, { excludeAbsolutePaths: true });
-    expect(bundle.includedComments).toHaveLength(2);
-    expect(bundle.reviewMd).toContain('fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
-    expect(bundle.reviewMd).toContain('DOM 요소 · 문구');
-    expect(bundle.reviewMd).toContain('화면 캡처 · 레이아웃');
-    expect(bundle.reviewMd).toContain('목표 기준선 (범례 겹침)');
-    expect(bundle.reviewMd).toContain('images/comment-01.png');
-    expect(bundle.reviewMd).toContain('images/comment-02.png');
-    expect(bundle.reviewMd).not.toContain('/Users/alice');
-    expect(bundle.reviewJson).not.toContain('/Users/alice');
+  it('exports both DOM and screen overlay comments in English by default and supports Korean switching while excluding absolute paths', () => {
+    const enBundle = buildExportBundle(session, comments, { excludeAbsolutePaths: true });
+    expect(enBundle.includedComments).toHaveLength(2);
+    expect(enBundle.reviewMd).toContain('# HTML Review Request:');
+    expect(enBundle.reviewMd).toContain('fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
+    expect(enBundle.reviewMd).toContain('DOM Element · Copy');
+    expect(enBundle.reviewMd).toContain('Screen Capture · Layout');
+    expect(enBundle.reviewMd).toContain('목표 기준선 (범례 겹침)');
+    expect(enBundle.reviewMd).toContain('images/comment-01.png');
+    expect(enBundle.reviewMd).toContain('images/comment-02.png');
+    expect(enBundle.reviewMd).not.toContain('/Users/alice');
+    expect(enBundle.reviewJson).not.toContain('/Users/alice');
 
-    const single = generateSingleCommentMarkdown(session, comments[0], true);
-    expect(single).toContain('data-testid="kpi-active-teams"');
-    expect(single).not.toContain('/Users/alice');
+    const koBundle = buildExportBundle(session, comments, { excludeAbsolutePaths: true, language: 'ko' });
+    expect(koBundle.reviewMd).toContain('# HTML 검토 요청:');
+    expect(koBundle.reviewMd).toContain('DOM 요소 · 문구');
+    expect(koBundle.reviewMd).toContain('화면 캡처 · 레이아웃');
+
+    const singleEn = generateSingleCommentMarkdown(session, comments[0], true);
+    expect(singleEn).toContain('[HTML Element Reference]');
+    expect(singleEn).toContain('data-testid="kpi-active-teams"');
+    expect(singleEn).not.toContain('/Users/alice');
+
+    const singleKo = generateSingleCommentMarkdown(session, comments[0], true, null, 'ko');
+    expect(singleKo).toContain('[HTML 요소 참조]');
   });
 });
