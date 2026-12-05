@@ -17,10 +17,14 @@ export interface DesktopState {
     theme: 'light' | 'dark';
     ocrEnabled: boolean;
     excludeAbsolutePaths: boolean;
+    exportRootDir: string;
+    autoCleanupExports: boolean;
+    autoResolveOnSend: boolean;
   };
   shortcutRegistered: boolean;
   extensionConnected: boolean;
   screenPermission: 'granted' | 'denied' | 'not-determined' | 'unknown';
+  exportedBundleCount: number;
 }
 
 export interface SnapshotPayload {
@@ -47,12 +51,17 @@ declare global {
       attachFile: (filePath: string) => Promise<ReviewSession | null>;
       pickLocalFile: () => Promise<ReviewSession | null>;
       updateStatus: (commentId: string, status: CommentStatus) => Promise<CommentRecord | null>;
+      resolveAllOpen: () => Promise<{ count: number }>;
+      newSession: () => Promise<ReviewSession>;
       deleteComment: (commentId: string) => Promise<boolean>;
-      copyAllMarkdown: (options?: ExportOptions) => Promise<{ ok: boolean; count?: number }>;
-      copySingleComment: (commentId: string) => Promise<{ ok: boolean }>;
+      copyAllMarkdown: (options?: ExportOptions) => Promise<{ ok: boolean; count?: number; outputDir?: string }>;
+      copySingleComment: (commentId: string) => Promise<{ ok: boolean; hasImage?: boolean; outputDir?: string }>;
+      copySingleImage: (commentId: string) => Promise<{ ok: boolean }>;
       previewExport: (options?: ExportOptions) => Promise<ExportBundle | null>;
-      exportFolder: (options?: ExportOptions) => Promise<{ outputDir: string } | null>;
-      exportZip: (options?: ExportOptions) => Promise<{ zipPath: string } | null>;
+      exportFolder: (payload?: { options?: ExportOptions; pickCustomDir?: boolean; autoResolve?: boolean }) => Promise<{ outputDir: string } | null>;
+      exportZip: (payload?: { options?: ExportOptions; autoResolve?: boolean }) => Promise<{ zipPath: string } | null>;
+      pickExportRoot: () => Promise<DesktopState['settings'] | null>;
+      cleanupExportsNow: () => Promise<{ removedCount: number }>;
       listOrcaAgents: () => Promise<{
         available: boolean;
         executable: string | null;
@@ -74,12 +83,14 @@ declare global {
         kind: 'chat' | 'terminal';
         options?: ExportOptions;
         customNote?: string;
+        autoResolve?: boolean;
       }) => Promise<{ ok: boolean; message: string; bundleDir: string }>;
       sendToClaude: (payload: {
         projectPath: string;
         sessionId?: string;
         options?: ExportOptions;
         customNote?: string;
+        autoResolve?: boolean;
       }) => Promise<{ ok: boolean; message: string; bundleDir: string; isNewConversation?: boolean }>;
       getMcpConfig: () => Promise<{ scriptPath: string; configJson: string }>;
       copyText: (text: string) => Promise<boolean>;

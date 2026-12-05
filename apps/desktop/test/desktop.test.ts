@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildAgentHandoffPrompt, buildMcpConfigSnippet, parseOrcaAgentListJson } from '../src/main/agent-bridge.js';
-import { exportBundleToFolder, exportBundleToZip } from '../src/main/exporter.js';
+import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from '../src/main/exporter.js';
 import { decodeNativeMessages, encodeNativeMessage, generateNativeManifest } from '../src/main/native-bridge.js';
 import { hashFileSha256, ReviewStore } from '../src/main/store.js';
 
@@ -198,5 +198,53 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
     };
     expect(cfg.mcpServers['html-review-bridge'].command).toBe('node');
     expect(cfg.mcpServers['html-review-bridge'].args[0]).toContain('dist/mcp/server.cjs');
+  });
+});
+
+describe('Single-item image copy, configured exportRootDir, and safe auto-cleanup', () => {
+  it('creates timestamped review-item folder inside exportRootDir with PNG path and safely auto-cleans only managed dirs when resolved', () => {
+    const dataDir = makeTempDir('hrb-store-');
+    const customExportRoot = makeTempDir('hrb-custom-exports-');
+    const unrelatedFile = path.join(customExportRoot, 'keep-me.txt');
+    writeFileSync(unrelatedFile, 'do not delete', 'utf8');
+
+    const store = new ReviewStore(dataDir);
+    store.updateSettings({ exportRootDir: customExportRoot, autoCleanupExports: true });
+    const session = store.createScreenSession('테스트 세션');
+    const pngName = store.saveCapturePng(session.id, 'c_single', TINY_PNG);
+    const comment = store.addComment(session.id, {
+      id: 'c_single',
+      captureSource: 'screen_overlay',
+      targetType: 'area',
+      status: 'open',
+      tag: 'layout',
+      body: '단일 복사에도 사진 경로 포함',
+      documentHashAtCreation: null,
+      capture: { contextPngPath: pngName, width: 100, height: 80 }
+    });
+
+    const single = exportSingleCommentForCopy(store, session.id, comment, true, 0);
+    expect(path.dirname(single.outputDir)).toBe(path.resolve(customExportRoot));
+    expect(path.basename(single.outputDir)).toMatch(/^review-item-01-/);
+    expect(single.imagePath && existsSync(single.imagePath)).toBe(true);
+    expect(single.markdown).toContain('캡처 이미지:');
+    expect(single.markdown).toContain('comment-01.png');
+
+    // While still open, auto-cleanup must NOT delete the folder
+    expect(store.cleanupExportedBundles({ ignoreGrace: true })).toHaveLength(0);
+    expect(existsSync(single.outputDir)).toBe(true);
+
+    // When autoCleanupExports is OFF, even resolved folders stay intact
+    store.updateSettings({ autoCleanupExports: false });
+    store.resolveAllOpenInSession(session.id);
+    expect(store.cleanupExportedBundles({ ignoreGrace: true })).toHaveLength(0);
+    expect(existsSync(single.outputDir)).toBe(true);
+
+    // When autoCleanupExports is ON and resolved, managed folder is deleted safely while unrelated file stays untouched
+    store.updateSettings({ autoCleanupExports: true });
+    const removed = store.cleanupExportedBundles({ ignoreGrace: true });
+    expect(removed).toEqual([single.outputDir]);
+    expect(existsSync(single.outputDir)).toBe(false);
+    expect(existsSync(unrelatedFile)).toBe(true);
   });
 });

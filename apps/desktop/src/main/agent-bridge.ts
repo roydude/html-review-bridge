@@ -124,6 +124,7 @@ export function buildAgentHandoffPrompt(bundleDir: string, commentCount: number,
     `검토 묶음 경로: ${bundleDir}`,
     `- review.md와 review.json, images/*.png 캡처를 확인해 각 수정 위치를 파악하고 반영해 주세요.`,
     `- 위치가 모호한 항목은 임의로 변경하지 말고 먼저 확인해 주세요.`,
+    `- 로컬 MCP(html-review-bridge)가 연결되어 있다면 수정 완료 후 resolve_comment로 완료 처리해 주세요.`,
     noteLine
   ]
     .filter(Boolean)

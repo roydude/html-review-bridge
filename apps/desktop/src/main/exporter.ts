@@ -1,7 +1,12 @@
 import archiver from 'archiver';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { buildExportBundle, type ExportOptions } from '@html-review-bridge/core';
+import {
+  buildExportBundle,
+  generateSingleCommentMarkdown,
+  type CommentRecord,
+  type ExportOptions
+} from '@html-review-bridge/core';
 import type { ReviewStore } from './store.js';
 
 export interface FolderExportResult {
@@ -9,11 +14,19 @@ export interface FolderExportResult {
   reviewMdPath: string;
   reviewJsonPath: string;
   imagePaths: string[];
+  includedCommentIds: string[];
+}
+
+export interface SingleItemExportResult {
+  outputDir: string;
+  markdown: string;
+  imagePath: string | null;
 }
 
 export interface ZipExportResult {
   zipPath: string;
   includedCommentCount: number;
+  includedCommentIds: string[];
 }
 
 function safeSlug(input: string): string {
@@ -25,21 +38,36 @@ function safeSlug(input: string): string {
     .slice(0, 48) || 'review';
 }
 
+function localTimestampSlug(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return [
+    date.getFullYear(),
+    pad(date.getMonth() + 1),
+    pad(date.getDate()),
+    pad(date.getHours()),
+    pad(date.getMinutes()),
+    pad(date.getSeconds())
+  ].join('-');
+}
+
 export function exportBundleToFolder(
   store: ReviewStore,
   sessionId: string,
-  destinationRoot: string,
-  options: ExportOptions = {}
+  destinationRoot?: string,
+  options: ExportOptions = {},
+  trackForCleanup = true,
+  graceMs = 5 * 60 * 1000
 ): FolderExportResult {
   const session = store.listSessions().find((s) => s.id === sessionId);
   if (!session) throw new Error(`Session not found: ${sessionId}`);
 
+  const rootDir = destinationRoot || store.getExportRootDir();
   const comments = store.getComments(sessionId);
   const bundle = buildExportBundle(session, comments, options);
 
-  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+  const stamp = localTimestampSlug();
   const folderName = `review-bundle-${safeSlug(session.fileName || session.title)}-${stamp}`;
-  const outputDir = path.join(destinationRoot, folderName);
+  const outputDir = path.join(rootDir, folderName);
   const imagesDir = path.join(outputDir, 'images');
   mkdirSync(imagesDir, { recursive: true });
 
@@ -59,11 +87,71 @@ export function exportBundleToFolder(
     imagePaths.push(dst);
   }
 
+  const includedCommentIds = bundle.includedComments.map((c) => c.id);
+  if (trackForCleanup) {
+    store.recordExportedBundle({
+      dirPath: outputDir,
+      rootDir,
+      sessionId,
+      commentIds: includedCommentIds,
+      graceMs
+    });
+  }
+
   return {
     outputDir,
     reviewMdPath,
     reviewJsonPath,
-    imagePaths
+    imagePaths,
+    includedCommentIds
+  };
+}
+
+/**
+ * Exports a single comment + its screenshot PNG into a timestamped folder inside the configured
+ * export root directory so single-item copy always carries a readable image path for AI agents.
+ */
+export function exportSingleCommentForCopy(
+  store: ReviewStore,
+  sessionId: string,
+  comment: CommentRecord,
+  excludeAbsolutePaths = true,
+  graceMs = 5 * 60 * 1000
+): SingleItemExportResult {
+  const session = store.listSessions().find((s) => s.id === sessionId);
+  if (!session) throw new Error(`Session not found: ${sessionId}`);
+
+  const rootDir = store.getExportRootDir();
+  const stamp = localTimestampSlug();
+  const numStr = String(comment.number).padStart(2, '0');
+  const outputDir = path.join(rootDir, `review-item-${numStr}-${stamp}`);
+  mkdirSync(outputDir, { recursive: true });
+
+  let imagePath: string | null = null;
+  if (comment.capture?.contextPngPath) {
+    const src = store.resolveCapturePath(sessionId, comment.capture.contextPngPath);
+    if (existsSync(src)) {
+      const dst = path.join(outputDir, `comment-${numStr}.png`);
+      copyFileSync(src, dst);
+      imagePath = dst;
+    }
+  }
+
+  const markdown = generateSingleCommentMarkdown(session, comment, excludeAbsolutePaths, imagePath);
+  writeFileSync(path.join(outputDir, 'review.md'), markdown, 'utf8');
+
+  store.recordExportedBundle({
+    dirPath: outputDir,
+    rootDir,
+    sessionId,
+    commentIds: [comment.id],
+    graceMs
+  });
+
+  return {
+    outputDir,
+    markdown,
+    imagePath
   };
 }
 
@@ -105,6 +193,7 @@ export async function exportBundleToZip(
 
   return {
     zipPath: zipFilePath,
-    includedCommentCount: bundle.includedComments.length
+    includedCommentCount: bundle.includedComments.length,
+    includedCommentIds: bundle.includedComments.map((c) => c.id)
   };
 }

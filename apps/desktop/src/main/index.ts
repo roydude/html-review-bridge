@@ -1,3 +1,4 @@
+import chokidar, { type FSWatcher } from 'chokidar';
 import {
   app,
   BrowserWindow,
@@ -11,12 +12,12 @@ import {
   shell,
   Tray
 } from 'electron';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildExportBundle,
   fileUrlToLocalPath,
-  generateSingleCommentMarkdown,
   type CommentStatus,
   type CommentTag,
   type ExportOptions,
@@ -28,7 +29,7 @@ import {
   sendBundleToClaudeCode,
   sendBundleToOrca
 } from './agent-bridge.js';
-import { exportBundleToFolder, exportBundleToZip } from './exporter.js';
+import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from './exporter.js';
 import { NativeBridgeServer } from './native-bridge.js';
 import { runLocalOcr } from './ocr.js';
 import {
@@ -59,6 +60,8 @@ if (!gotLock) {
 }
 
 let store: ReviewStore;
+let storeFileWatcher: FSWatcher | null = null;
+let cleanupTimer: ReturnType<typeof setInterval> | null = null;
 const watcher = new DocumentWatcher();
 
 const nativeBridge = new NativeBridgeServer((msg) => {
@@ -173,8 +176,8 @@ function openOnboardingWindow(): void {
     return;
   }
   onboardWindow = new BrowserWindow({
-    width: 660,
-    height: 540,
+    width: 680,
+    height: 620,
     title: 'HTML Review Bridge',
     resizable: false,
     webPreferences: {
@@ -268,7 +271,8 @@ function registerIpcHandlers(): void {
       settings: store.getSettings(),
       shortcutRegistered,
       extensionConnected: nativeBridge.isExtensionDomReady(),
-      screenPermission: getScreenPermissionStatus()
+      screenPermission: getScreenPermissionStatus(),
+      exportedBundleCount: store.listExportedBundles().length
     };
   });
 
@@ -364,12 +368,31 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('hrb:update-status', (_evt, commentId: string, status: CommentStatus) => {
     const updated = store.updateCommentStatus(commentId, status);
+    if (status === 'resolved' || status === 'dismissed') {
+      store.cleanupExportedBundles({ ignoreGrace: true });
+    }
     hubWindow?.webContents.send('hrb:state-updated');
     return updated;
   });
 
+  ipcMain.handle('hrb:resolve-all-open', () => {
+    const active = store.getActiveSession();
+    if (!active) return { count: 0 };
+    const count = store.resolveAllOpenInSession(active.id);
+    store.cleanupExportedBundles({ ignoreGrace: true });
+    hubWindow?.webContents.send('hrb:state-updated');
+    return { count };
+  });
+
+  ipcMain.handle('hrb:new-session', () => {
+    const session = store.createScreenSession();
+    hubWindow?.webContents.send('hrb:state-updated');
+    return session;
+  });
+
   ipcMain.handle('hrb:delete-comment', (_evt, commentId: string) => {
     const ok = store.deleteComment(commentId);
+    store.cleanupExportedBundles({ ignoreGrace: true });
     hubWindow?.webContents.send('hrb:state-updated');
     return ok;
   });
@@ -377,9 +400,12 @@ function registerIpcHandlers(): void {
   ipcMain.handle('hrb:copy-all-markdown', (_evt, options?: ExportOptions) => {
     const active = store.getActiveSession();
     if (!active) return { ok: false };
+    const exported = exportBundleToFolder(store, active.id, undefined, options, true);
     const bundle = buildExportBundle(active, store.getComments(active.id), options);
-    clipboard.writeText(bundle.reviewMd);
-    return { ok: true, reviewMd: bundle.reviewMd, count: bundle.includedComments.length };
+    const withBundleDir = `${bundle.reviewMd}\n---\n- **첨부 캡처 묶음 폴더:** \`${exported.outputDir}\`\n`;
+    clipboard.writeText(withBundleDir);
+    hubWindow?.webContents.send('hrb:state-updated');
+    return { ok: true, reviewMd: withBundleDir, count: bundle.includedComments.length, outputDir: exported.outputDir };
   });
 
   ipcMain.handle('hrb:copy-single-comment', (_evt, commentId: string) => {
@@ -387,8 +413,27 @@ function registerIpcHandlers(): void {
     if (!active) return { ok: false };
     const comment = store.getComments(active.id).find((c) => c.id === commentId);
     if (!comment) return { ok: false };
-    const md = generateSingleCommentMarkdown(active, comment, store.getSettings().excludeAbsolutePaths);
-    clipboard.writeText(md);
+    const exported = exportSingleCommentForCopy(
+      store,
+      active.id,
+      comment,
+      store.getSettings().excludeAbsolutePaths
+    );
+    clipboard.writeText(exported.markdown);
+    hubWindow?.webContents.send('hrb:state-updated');
+    return { ok: true, hasImage: Boolean(exported.imagePath), outputDir: exported.outputDir };
+  });
+
+  ipcMain.handle('hrb:copy-single-image', (_evt, commentId: string) => {
+    const active = store.getActiveSession();
+    if (!active) return { ok: false };
+    const comment = store.getComments(active.id).find((c) => c.id === commentId);
+    if (!comment?.capture?.contextPngPath) return { ok: false };
+    const fullPath = store.resolveCapturePath(active.id, comment.capture.contextPngPath);
+    if (!existsSync(fullPath)) return { ok: false };
+    const img = nativeImage.createFromPath(fullPath);
+    if (img.isEmpty()) return { ok: false };
+    clipboard.writeImage(img);
     return { ok: true };
   });
 
@@ -398,15 +443,25 @@ function registerIpcHandlers(): void {
     return buildExportBundle(active, store.getComments(active.id), options);
   });
 
-  ipcMain.handle('hrb:export-folder', async (_evt, options?: ExportOptions) => {
+  ipcMain.handle('hrb:export-folder', async (_evt, payload?: { options?: ExportOptions; pickCustomDir?: boolean; autoResolve?: boolean }) => {
     const active = store.getActiveSession();
     if (!active) return null;
-    const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
-    if (picked.canceled || !picked.filePaths[0]) return null;
-    return exportBundleToFolder(store, active.id, picked.filePaths[0], options);
+    let targetRoot: string | undefined;
+    if (payload?.pickCustomDir) {
+      const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+      if (picked.canceled || !picked.filePaths[0]) return null;
+      targetRoot = picked.filePaths[0];
+    }
+    const res = exportBundleToFolder(store, active.id, targetRoot, payload?.options, true);
+    const shouldResolve = payload?.autoResolve ?? store.getSettings().autoResolveOnSend;
+    if (shouldResolve && res.includedCommentIds.length > 0) {
+      store.resolveComments(res.includedCommentIds);
+    }
+    hubWindow?.webContents.send('hrb:state-updated');
+    return res;
   });
 
-  ipcMain.handle('hrb:export-zip', async (_evt, options?: ExportOptions) => {
+  ipcMain.handle('hrb:export-zip', async (_evt, payload?: { options?: ExportOptions; autoResolve?: boolean }) => {
     const active = store.getActiveSession();
     if (!active) return null;
     const picked = await dialog.showSaveDialog({
@@ -414,7 +469,27 @@ function registerIpcHandlers(): void {
       filters: [{ name: 'ZIP Archive', extensions: ['zip'] }]
     });
     if (picked.canceled || !picked.filePath) return null;
-    return exportBundleToZip(store, active.id, picked.filePath, options);
+    const res = await exportBundleToZip(store, active.id, picked.filePath, payload?.options);
+    const shouldResolve = payload?.autoResolve ?? store.getSettings().autoResolveOnSend;
+    if (shouldResolve && res.includedCommentIds.length > 0) {
+      store.resolveComments(res.includedCommentIds);
+    }
+    hubWindow?.webContents.send('hrb:state-updated');
+    return res;
+  });
+
+  ipcMain.handle('hrb:pick-export-root', async () => {
+    const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    const next = store.updateSettings({ exportRootDir: picked.filePaths[0] });
+    hubWindow?.webContents.send('hrb:state-updated');
+    return next;
+  });
+
+  ipcMain.handle('hrb:cleanup-exports-now', () => {
+    const removed = store.cleanupExportedBundles({ force: true, ignoreGrace: true });
+    hubWindow?.webContents.send('hrb:state-updated');
+    return { removedCount: removed.length };
   });
 
   ipcMain.handle('hrb:list-orca-agents', () => listOrcaAgents());
@@ -428,27 +503,30 @@ function registerIpcHandlers(): void {
     'hrb:send-to-orca',
     async (
       _evt,
-      payload: { orcaSessionId: string; kind: 'chat' | 'terminal'; options?: ExportOptions; customNote?: string }
+      payload: { orcaSessionId: string; kind: 'chat' | 'terminal'; options?: ExportOptions; customNote?: string; autoResolve?: boolean }
     ) => {
       const active = store.getActiveSession();
       if (!active) return { ok: false, message: '활성 검토 세션이 없습니다.', bundleDir: '' };
 
-      const exportsRoot = path.join(app.getPath('userData'), 'exports');
-      const exported = exportBundleToFolder(store, active.id, exportsRoot, payload.options);
-      const count = store.getComments(active.id).filter((c) => c.status !== 'resolved' && c.status !== 'dismissed').length;
-
+      const exported = exportBundleToFolder(store, active.id, undefined, payload.options, true);
       const res = await sendBundleToOrca({
         orcaSessionId: payload.orcaSessionId,
         kind: payload.kind,
         bundleDir: exported.outputDir,
         reviewMdPath: exported.reviewMdPath,
-        commentCount: count,
+        commentCount: exported.includedCommentIds.length,
         customNote: payload.customNote
       });
 
-      if (!res.ok) {
+      if (res.ok) {
+        const shouldResolve = payload.autoResolve ?? store.getSettings().autoResolveOnSend;
+        if (shouldResolve && exported.includedCommentIds.length > 0) {
+          store.resolveComments(exported.includedCommentIds);
+        }
+      } else {
         clipboard.writeText(exported.outputDir);
       }
+      hubWindow?.webContents.send('hrb:state-updated');
       return res;
     }
   );
@@ -457,26 +535,29 @@ function registerIpcHandlers(): void {
     'hrb:send-to-claude',
     async (
       _evt,
-      payload: { projectPath: string; sessionId?: string; options?: ExportOptions; customNote?: string }
+      payload: { projectPath: string; sessionId?: string; options?: ExportOptions; customNote?: string; autoResolve?: boolean }
     ) => {
       const active = store.getActiveSession();
       if (!active) return { ok: false, message: '활성 검토 세션이 없습니다.', bundleDir: '' };
 
-      const exportsRoot = path.join(app.getPath('userData'), 'exports');
-      const exported = exportBundleToFolder(store, active.id, exportsRoot, payload.options);
-      const count = store.getComments(active.id).filter((c) => c.status !== 'resolved' && c.status !== 'dismissed').length;
-
+      const exported = exportBundleToFolder(store, active.id, undefined, payload.options, true);
       const res = await sendBundleToClaudeCode({
         projectPath: payload.projectPath || active.projectRootPath || '',
         sessionId: payload.sessionId,
         bundleDir: exported.outputDir,
-        commentCount: count,
+        commentCount: exported.includedCommentIds.length,
         customNote: payload.customNote
       });
 
-      if (!res.ok) {
+      if (res.ok) {
+        const shouldResolve = payload.autoResolve ?? store.getSettings().autoResolveOnSend;
+        if (shouldResolve && exported.includedCommentIds.length > 0) {
+          store.resolveComments(exported.includedCommentIds);
+        }
+      } else {
         clipboard.writeText(exported.outputDir);
       }
+      hubWindow?.webContents.send('hrb:state-updated');
       return res;
     }
   );
@@ -527,6 +608,27 @@ app.whenReady().then(() => {
   }
 
   store = new ReviewStore(app.getPath('userData'));
+  store.cleanupExportedBundles({ ignoreGrace: false });
+
+  // Watch review-store.json so external MCP resolve_comment updates the live HUD & cleans up used bundles
+  storeFileWatcher = chokidar.watch(store.getDbFilePath(), {
+    ignoreInitial: true,
+    awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 60 }
+  });
+  storeFileWatcher.on('change', () => {
+    if (Date.now() - store.getLastFlushAt() < 450) return;
+    store.reloadFromDisk();
+    store.cleanupExportedBundles({ ignoreGrace: true });
+    hubWindow?.webContents.send('hrb:state-updated');
+  });
+
+  cleanupTimer = setInterval(() => {
+    const removed = store.cleanupExportedBundles({ ignoreGrace: false });
+    if (removed.length > 0) {
+      hubWindow?.webContents.send('hrb:state-updated');
+    }
+  }, 60_000);
+
   nativeBridge.start();
   registerIpcHandlers();
   setupTray();
@@ -545,6 +647,8 @@ app.whenReady().then(() => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  if (cleanupTimer) clearInterval(cleanupTimer);
+  if (storeFileWatcher) void storeFileWatcher.close();
   watcher.stop();
   nativeBridge.stop();
 });
