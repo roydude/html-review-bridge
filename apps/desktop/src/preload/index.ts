@@ -18,7 +18,8 @@ contextBridge.exposeInMainWorld('hrb', {
   resolveAllOpen: () => ipcRenderer.invoke('hrb:resolve-all-open'),
   newSession: () => ipcRenderer.invoke('hrb:new-session'),
   deleteComment: (commentId: string) => ipcRenderer.invoke('hrb:delete-comment', commentId),
-  copyAllMarkdown: (options?: ExportOptions) => ipcRenderer.invoke('hrb:copy-all-markdown', options),
+  copyAllMarkdown: (payload?: { options?: ExportOptions; autoResolve?: boolean } | ExportOptions) =>
+    ipcRenderer.invoke('hrb:copy-all-markdown', payload),
   copySingleComment: (commentId: string) => ipcRenderer.invoke('hrb:copy-single-comment', commentId),
   copySingleImage: (commentId: string) => ipcRenderer.invoke('hrb:copy-single-image', commentId),
   previewExport: (options?: ExportOptions) => ipcRenderer.invoke('hrb:preview-export', options),

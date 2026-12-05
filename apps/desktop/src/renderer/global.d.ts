@@ -54,7 +54,8 @@ declare global {
       resolveAllOpen: () => Promise<{ count: number }>;
       newSession: () => Promise<ReviewSession>;
       deleteComment: (commentId: string) => Promise<boolean>;
-      copyAllMarkdown: (options?: ExportOptions) => Promise<{ ok: boolean; count?: number; outputDir?: string }>;
+      copyAllMarkdown: (payload?: { options?: ExportOptions; autoResolve?: boolean } | ExportOptions) =>
+        Promise<{ ok: boolean; count?: number; outputDir?: string }>;
       copySingleComment: (commentId: string) => Promise<{ ok: boolean; hasImage?: boolean; outputDir?: string }>;
       copySingleImage: (commentId: string) => Promise<{ ok: boolean }>;
       previewExport: (options?: ExportOptions) => Promise<ExportBundle | null>;

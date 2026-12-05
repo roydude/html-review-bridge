@@ -304,9 +304,9 @@ function FloatingHub() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong style={{ fontSize: 13.5 }}>검토 코멘트</strong>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <span className={`badge ${state?.extensionConnected ? 'badge-cobalt' : 'badge-coral'}`}>
-                  {state?.extensionConnected ? 'DOM 부스터 연결됨' : '화면 캡처 모드'}
-                </span>
+                {state?.extensionConnected && (
+                  <span className="badge badge-cobalt">DOM 연결됨</span>
+                )}
                 <button
                   type="button"
                   className="icon-btn sm"
@@ -354,6 +354,7 @@ function FloatingHub() {
                 type="button"
                 className="btn btn-inline-icon"
                 style={{ padding: '3px 8px', fontSize: 11, flexShrink: 0 }}
+                title="검토 중인 로컬 HTML 파일을 연결하면 내보낼 때 파일 경로가 함께 기록되고 변경 감지가 활성화됩니다"
                 onClick={() => void window.hrb.pickLocalFile()}
               >
                 <FolderOpen size={12} />
@@ -486,7 +487,10 @@ function FloatingHub() {
                         type="button"
                         className="btn btn-inline-icon"
                         onClick={async () => {
-                          await window.hrb.copyAllMarkdown({ excludeAbsolutePaths: excludeAbs });
+                          await window.hrb.copyAllMarkdown({
+                            options: { excludeAbsolutePaths: excludeAbs },
+                            autoResolve: autoResolveOnSend
+                          });
                           flash('Markdown + 캡처 폴더 경로 복사 완료');
                           setExportPreview(null);
                         }}
@@ -771,20 +775,26 @@ function FloatingHub() {
               </div>
 
               <div style={{ padding: '10px 12px', borderTop: '1px solid var(--hud-divider)', display: 'flex' }}>
-                <button
-                  type="button"
-                  className="btn btn-coral btn-inline-icon"
-                  style={{ flex: 1, borderRadius: 11, justifyContent: 'center', padding: '9px 12px', fontSize: 12.5 }}
-                  onClick={async () => {
-                    const preview = await window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs });
-                    setExportPreview(preview);
-                    setExportTab('orca');
-                    void loadOrcaAgents();
-                  }}
-                >
-                  <Send size={14} />
-                  <span>전달하기 (Orca · Claude · 복사/저장)</span>
-                </button>
+                <div className="tooltip-wrap">
+                  <span className="tooltip-bubble" role="tooltip">
+                    Orca, Claude에게 코멘트를 바로 전달하거나, 내용을 복사/저장해서 직접 전달할 수도 있어요.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-coral btn-inline-icon"
+                    style={{ flex: 1, borderRadius: 11, justifyContent: 'center', padding: '9px 12px', fontSize: 12.5 }}
+                    title="Orca, Claude에게 코멘트를 바로 전달하거나, 내용을 복사/저장해서 직접 전달할 수도 있어요."
+                    onClick={async () => {
+                      const preview = await window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs });
+                      setExportPreview(preview);
+                      setExportTab('orca');
+                      void loadOrcaAgents();
+                    }}
+                  >
+                    <Send size={14} />
+                    <span>전달하기</span>
+                  </button>
+                </div>
               </div>
             </>
           )}
