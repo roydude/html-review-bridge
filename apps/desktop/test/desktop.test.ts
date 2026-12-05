@@ -203,8 +203,8 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
       result: {
         agents: [
           { orcaSessionId: 'dead-term-1', kind: 'terminal', agent: 'claude', state: 'done', repo: 'old', paneKey: 'dead:pane', title: 'Asleep', updatedAt: 500 },
-          { orcaSessionId: 'live-term-agent', kind: 'terminal', agent: 'claude', state: 'done', repo: 'jobda-product', paneKey: 'tab1:leaf1', title: 'Live Terminal', updatedAt: 400 },
-          { orcaSessionId: 'live-chat-1', kind: 'chat', agent: 'claude', state: 'done', workspace: 'BADUGI', title: 'BADUGI', updatedAt: 300 }
+          { orcaSessionId: 'live-term-agent', kind: 'terminal', agent: 'claude', state: 'done', repo: 'acme-web', paneKey: 'tab1:leaf1', title: 'Live Terminal', updatedAt: 400 },
+          { orcaSessionId: 'live-chat-1', kind: 'chat', agent: 'claude', state: 'done', workspace: 'acme-chat', title: 'Acme Chat', updatedAt: 300 }
         ]
       }
     });
@@ -212,7 +212,7 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
       ok: true,
       result: {
         terminals: [
-          { handle: 'term_abc123', tabId: 'tab1', leafId: 'leaf1', worktreePath: '/Users/dev/jobda-product', branch: 'refs/heads/main', title: 'Live Terminal', connected: true, writable: true, lastOutputAt: 450, agentIdentity: 'claude' },
+          { handle: 'term_abc123', tabId: 'tab1', leafId: 'leaf1', worktreePath: '/Users/dev/acme-web', branch: 'refs/heads/main', title: 'Live Terminal', connected: true, writable: true, lastOutputAt: 450, agentIdentity: 'claude' },
           { handle: 'term_closed', tabId: 'tab2', leafId: 'leaf2', worktreePath: '/Users/dev/closed', connected: false, writable: false, lastOutputAt: 999 }
         ]
       }
@@ -222,7 +222,7 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
     expect(targets).toHaveLength(2);
     expect(targets[0].kind).toBe('terminal');
     expect(targets[0].terminalHandle).toBe('term_abc123');
-    expect(targets[0].repo).toBe('jobda-product');
+    expect(targets[0].repo).toBe('acme-web');
     expect(targets[1].kind).toBe('chat');
     expect(targets[1].orcaSessionId).toBe('live-chat-1');
   });
