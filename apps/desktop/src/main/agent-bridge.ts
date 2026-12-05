@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { AppLanguage } from '@html-review-bridge/core';
 
 const execFileAsync = promisify(execFile);
 
@@ -196,10 +197,16 @@ export function mergeLiveOrcaTargets(
   return targets.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export async function listOrcaAgents(): Promise<OrcaDiscoveryResult> {
+export async function listOrcaAgents(language: AppLanguage = 'en'): Promise<OrcaDiscoveryResult> {
+  const ko = language === 'ko';
   const exe = resolveOrcaExecutable();
   if (!exe) {
-    return { available: false, executable: null, agents: [], reason: 'Orca CLI를 찾을 수 없습니다.' };
+    return {
+      available: false,
+      executable: null,
+      agents: [],
+      reason: ko ? 'Orca CLI를 찾을 수 없습니다.' : 'Orca CLI not found.'
+    };
   }
   const env = buildExecEnv();
   const [agentRes, termRes] = await Promise.allSettled([
@@ -213,7 +220,7 @@ export async function listOrcaAgents(): Promise<OrcaDiscoveryResult> {
       available: false,
       executable: exe,
       agents: [],
-      reason: err instanceof Error ? err.message : 'Orca에 연결할 수 없습니다.'
+      reason: err instanceof Error ? err.message : ko ? 'Orca에 연결할 수 없습니다.' : 'Could not connect to Orca.'
     };
   }
 
@@ -225,14 +232,33 @@ export async function listOrcaAgents(): Promise<OrcaDiscoveryResult> {
   return { available: true, executable: exe, agents };
 }
 
-export function buildAgentHandoffPrompt(bundleDir: string, commentCount: number, customNote?: string): string {
-  const noteLine = customNote?.trim() ? `\n추가 메모: ${customNote.trim()}\n` : '';
+export function buildAgentHandoffPrompt(
+  bundleDir: string,
+  commentCount: number,
+  customNote?: string,
+  language: AppLanguage = 'en'
+): string {
+  const ko = language === 'ko';
+  if (ko) {
+    const noteLine = customNote?.trim() ? `\n추가 메모: ${customNote.trim()}\n` : '';
+    return [
+      `HTML Review Bridge 검토 묶음(${commentCount}건)을 전달합니다.`,
+      `검토 묶음 경로: ${bundleDir}`,
+      `- review.md와 review.json, images/*.png 캡처를 확인해 각 수정 위치를 파악하고 반영해 주세요.`,
+      `- 위치가 모호한 항목은 임의로 변경하지 말고 먼저 확인해 주세요.`,
+      `- 로컬 MCP(html-review-bridge)가 연결되어 있다면 수정 완료 후 resolve_comment로 완료 처리해 주세요.`,
+      noteLine
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+  const noteLine = customNote?.trim() ? `\nNote: ${customNote.trim()}\n` : '';
   return [
-    `HTML Review Bridge 검토 묶음(${commentCount}건)을 전달합니다.`,
-    `검토 묶음 경로: ${bundleDir}`,
-    `- review.md와 review.json, images/*.png 캡처를 확인해 각 수정 위치를 파악하고 반영해 주세요.`,
-    `- 위치가 모호한 항목은 임의로 변경하지 말고 먼저 확인해 주세요.`,
-    `- 로컬 MCP(html-review-bridge)가 연결되어 있다면 수정 완료 후 resolve_comment로 완료 처리해 주세요.`,
+    `Sending an HTML Review Bridge bundle (${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}).`,
+    `Bundle path: ${bundleDir}`,
+    `- Inspect review.md, review.json, and images/*.png screenshots to locate and apply each requested change.`,
+    `- If any location is ambiguous, ask for confirmation instead of guessing.`,
+    `- If the local html-review-bridge MCP server is connected, call resolve_comment once each item is fixed.`,
     noteLine
   ]
     .filter(Boolean)
@@ -247,14 +273,21 @@ export async function sendBundleToOrca(params: {
   reviewMdPath: string;
   commentCount: number;
   customNote?: string;
+  language?: AppLanguage;
 }): Promise<AgentSendResult> {
+  const language: AppLanguage = params.language ?? 'en';
+  const ko = language === 'ko';
   const exe = resolveOrcaExecutable();
   if (!exe) {
-    return { ok: false, message: 'Orca CLI를 찾을 수 없습니다.', bundleDir: params.bundleDir };
+    return {
+      ok: false,
+      message: ko ? 'Orca CLI를 찾을 수 없습니다.' : 'Orca CLI not found.',
+      bundleDir: params.bundleDir
+    };
   }
 
   const env = buildExecEnv();
-  const prompt = buildAgentHandoffPrompt(params.bundleDir, params.commentCount, params.customNote);
+  const prompt = buildAgentHandoffPrompt(params.bundleDir, params.commentCount, params.customNote, language);
 
   try {
     if (params.kind === 'chat') {
@@ -267,7 +300,7 @@ export async function sendBundleToOrca(params: {
       });
       return {
         ok: true,
-        message: 'Orca 채팅 에이전트로 검토 묶음을 전달했습니다.',
+        message: ko ? 'Orca 채팅 에이전트로 검토 묶음을 전달했습니다.' : 'Sent review bundle to Orca chat agent.',
         bundleDir: params.bundleDir
       };
     }
@@ -289,7 +322,9 @@ export async function sendBundleToOrca(params: {
     if (!handle) {
       return {
         ok: false,
-        message: '해당 터미널이 이미 종료되었거나 비활성 상태입니다. 번들 경로를 클립보드에 복사했습니다.',
+        message: ko
+          ? '해당 터미널이 이미 종료되었거나 비활성 상태입니다. 번들 경로를 클립보드에 복사했습니다.'
+          : 'That terminal is no longer active. Bundle path copied to clipboard.',
         bundleDir: params.bundleDir
       };
     }
@@ -302,7 +337,9 @@ export async function sendBundleToOrca(params: {
         '--to',
         handle,
         '--subject',
-        `HTML Review Bridge 검토 묶음 (${params.commentCount}건)`,
+        ko
+          ? `HTML Review Bridge 검토 묶음 (${params.commentCount}건)`
+          : `HTML Review Bridge Bundle (${params.commentCount})`,
         '--type',
         'handoff',
         '--body',
@@ -314,13 +351,15 @@ export async function sendBundleToOrca(params: {
 
     return {
       ok: true,
-      message: 'Orca 터미널 에이전트로 검토 묶음을 전달했습니다.',
+      message: ko ? 'Orca 터미널 에이전트로 검토 묶음을 전달했습니다.' : 'Sent review bundle to Orca terminal agent.',
       bundleDir: params.bundleDir
     };
   } catch (err) {
     return {
       ok: false,
-      message: `Orca 전송 실패 (${err instanceof Error ? err.message : '알 수 없는 오류'}). 번들 경로를 클립보드에 복사했습니다.`,
+      message: ko
+        ? `Orca 전송 실패 (${err instanceof Error ? err.message : '알 수 없는 오류'}). 번들 경로를 클립보드에 복사했습니다.`
+        : `Failed to send to Orca (${err instanceof Error ? err.message : 'Unknown error'}). Bundle path copied to clipboard.`,
       bundleDir: params.bundleDir
     };
   }
@@ -332,9 +371,12 @@ export async function sendBundleToClaudeCode(params: {
   bundleDir: string;
   commentCount: number;
   customNote?: string;
+  language?: AppLanguage;
 }): Promise<AgentSendResult> {
+  const language: AppLanguage = params.language ?? 'en';
+  const ko = language === 'ko';
   const claudeBin = resolveClaudeExecutable();
-  const prompt = buildAgentHandoffPrompt(params.bundleDir, params.commentCount, params.customNote);
+  const prompt = buildAgentHandoffPrompt(params.bundleDir, params.commentCount, params.customNote, language);
   const trimmedSession = params.sessionId?.trim() || '';
   const isNewConversation = !trimmedSession;
 
@@ -352,16 +394,22 @@ export async function sendBundleToClaudeCode(params: {
     return {
       ok: true,
       isNewConversation,
-      message: isNewConversation
-        ? 'Claude Code 새 대화로 검토 묶음을 전달했습니다.'
-        : `Claude Code 세션(${trimmedSession.slice(0, 8)}...)으로 검토 묶음을 전달했습니다.`,
+      message: ko
+        ? isNewConversation
+          ? 'Claude Code 새 대화로 검토 묶음을 전달했습니다.'
+          : `Claude Code 세션(${trimmedSession.slice(0, 8)}...)으로 검토 묶음을 전달했습니다.`
+        : isNewConversation
+        ? 'Sent review bundle to a new Claude Code conversation.'
+        : `Sent review bundle to Claude Code session (${trimmedSession.slice(0, 8)}...).`,
       bundleDir: params.bundleDir
     };
   } catch (err) {
     return {
       ok: false,
       isNewConversation,
-      message: `Claude Code 실행 실패 (${err instanceof Error ? err.message : 'CLI 미설치 또는 세션 오류'}). 번들 경로를 클립보드에 복사했습니다.`,
+      message: ko
+        ? `Claude Code 실행 실패 (${err instanceof Error ? err.message : 'CLI 미설치 또는 세션 오류'}). 번들 경로를 클립보드에 복사했습니다.`
+        : `Failed to run Claude Code (${err instanceof Error ? err.message : 'CLI missing or session error'}). Bundle path copied to clipboard.`,
       bundleDir: params.bundleDir
     };
   }

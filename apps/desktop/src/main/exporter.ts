@@ -63,7 +63,11 @@ export function exportBundleToFolder(
 
   const rootDir = destinationRoot || store.getExportRootDir();
   const comments = store.getComments(sessionId);
-  const bundle = buildExportBundle(session, comments, options);
+  const effectiveOptions: ExportOptions = {
+    language: store.getSettings().language,
+    ...options
+  };
+  const bundle = buildExportBundle(session, comments, effectiveOptions);
 
   const stamp = localTimestampSlug();
   const folderName = `review-bundle-${safeSlug(session.fileName || session.title)}-${stamp}`;
@@ -137,7 +141,13 @@ export function exportSingleCommentForCopy(
     }
   }
 
-  const markdown = generateSingleCommentMarkdown(session, comment, excludeAbsolutePaths, imagePath);
+  const markdown = generateSingleCommentMarkdown(
+    session,
+    comment,
+    excludeAbsolutePaths,
+    imagePath,
+    store.getSettings().language
+  );
   writeFileSync(path.join(outputDir, 'review.md'), markdown, 'utf8');
 
   store.recordExportedBundle({
@@ -165,7 +175,11 @@ export async function exportBundleToZip(
   if (!session) throw new Error(`Session not found: ${sessionId}`);
 
   const comments = store.getComments(sessionId);
-  const bundle = buildExportBundle(session, comments, options);
+  const effectiveOptions: ExportOptions = {
+    language: store.getSettings().language,
+    ...options
+  };
+  const bundle = buildExportBundle(session, comments, effectiveOptions);
   mkdirSync(path.dirname(zipFilePath), { recursive: true });
 
   await new Promise<void>((resolve, reject) => {

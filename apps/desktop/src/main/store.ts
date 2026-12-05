@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   deriveRelativePath,
   normalizeLocalPath,
+  type AppLanguage,
   type CommentRecord,
   type CommentStatus,
   type ReviewSession
@@ -22,6 +23,7 @@ export interface ExportedBundleRecord {
 export interface DesktopSettings {
   shortcut: string;
   theme: 'light' | 'dark';
+  language: AppLanguage;
   ocrEnabled: boolean;
   excludeAbsolutePaths: boolean;
   exportRootDir: string;
@@ -48,6 +50,7 @@ function createDefaultState(dataDir: string): PersistedState {
     settings: {
       shortcut: 'CommandOrControl+Shift+A',
       theme: 'light',
+      language: 'en',
       ocrEnabled: true,
       excludeAbsolutePaths: true,
       exportRootDir: path.join(dataDir, 'exports'),
@@ -229,9 +232,10 @@ export class ReviewStore {
 
   createScreenSession(title?: string): ReviewSession {
     const now = new Date().toISOString();
+    const defaultPrefix = this.state.settings.language === 'ko' ? '화면 검토' : 'Screen Review';
     const session: ReviewSession = {
       id: `sess_${randomUUID()}`,
-      title: title || `화면 검토 ${now.slice(0, 16).replace('T', ' ')}`,
+      title: title || `${defaultPrefix} ${now.slice(0, 16).replace('T', ' ')}`,
       targetKind: 'screen_only',
       canonicalPath: null,
       fileName: null,

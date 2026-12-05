@@ -1,4 +1,5 @@
 import type {
+  AppLanguage,
   CommentRecord,
   CommentStatus,
   CommentTag,
@@ -15,6 +16,7 @@ export interface DesktopState {
   settings: {
     shortcut: string;
     theme: 'light' | 'dark';
+    language: AppLanguage;
     ocrEnabled: boolean;
     excludeAbsolutePaths: boolean;
     exportRootDir: string;

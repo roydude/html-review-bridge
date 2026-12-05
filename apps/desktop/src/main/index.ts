@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildExportBundle,
   fileUrlToLocalPath,
+  type AppLanguage,
   type CommentStatus,
   type CommentTag,
   type ExportOptions,
@@ -139,16 +140,32 @@ function updateTrayBadge(): void {
   const count = active
     ? store.getComments(active.id).filter((c) => c.status === 'open' || c.status === 'needs_reconfirm').length
     : 0;
+  const lang = store?.getSettings().language ?? 'en';
   // Keep macOS Menu Bar clean (crisp template icon only; show count in tooltip)
   if (process.platform === 'darwin') {
     tray.setTitle('');
   }
-  tray.setToolTip(count > 0 ? `HTML Review Bridge (열림 코멘트 ${count}건)` : 'HTML Review Bridge');
+  if (count > 0) {
+    tray.setToolTip(
+      lang === 'ko'
+        ? `HTML Review Bridge (열림 코멘트 ${count}건)`
+        : `HTML Review Bridge (${count} open)`
+    );
+  } else {
+    tray.setToolTip('HTML Review Bridge');
+  }
+}
+
+function broadcastStateUpdated(): void {
+  hubWindow?.webContents.send('hrb:state-updated');
+  onboardWindow?.webContents.send('hrb:state-updated');
+  overlayWindow?.webContents.send('hrb:state-updated');
 }
 
 function notifyHubUpdated(): void {
   updateTrayBadge();
-  hubWindow?.webContents.send('hrb:state-updated');
+  rebuildTrayMenu();
+  broadcastStateUpdated();
 }
 
 function resizeHubWindow(expanded: boolean): void {
@@ -210,7 +227,7 @@ function openOnboardingWindow(): void {
   }
   onboardWindow = new BrowserWindow({
     width: 680,
-    height: 620,
+    height: 690,
     title: 'HTML Review Bridge',
     resizable: false,
     webPreferences: {
@@ -262,48 +279,61 @@ function registerConfiguredShortcut(accelerator: string): boolean {
   return shortcutRegistered;
 }
 
+function formatMenuShortcut(acc: string): string {
+  return acc
+    .split('+')
+    .map((p) => {
+      const l = p.trim().toLowerCase();
+      if (l === 'commandorcontrol' || l === 'cmdorctrl') return process.platform === 'darwin' ? '⌘ Command' : 'Ctrl';
+      if (l === 'command' || l === 'cmd') return '⌘ Command';
+      if (l === 'shift') return process.platform === 'darwin' ? '⇧ Shift' : 'Shift';
+      if (l === 'alt' || l === 'option') return process.platform === 'darwin' ? '⌥ Option' : 'Alt';
+      return p.trim();
+    })
+    .join(' + ');
+}
+
+function rebuildTrayMenu(): void {
+  if (!tray || !store) return;
+  const settings = store.getSettings();
+  const ko = settings.language === 'ko';
+  const hubVisible = Boolean(hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible());
+  const menu = Menu.buildFromTemplate([
+    {
+      label: `${ko ? '코멘트 남기기' : 'Leave Comment'} (${formatMenuShortcut(settings.shortcut)})`,
+      click: () => void triggerAnnotationMode()
+    },
+    {
+      label: hubVisible
+        ? ko
+          ? '플로팅 바 상단 메뉴 바로 숨기기'
+          : 'Hide Floating Bar to Menu Bar'
+        : ko
+        ? '플로팅 바 표시'
+        : 'Show Floating Bar',
+      click: () => {
+        if (hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible()) {
+          hubWindow.hide();
+        } else {
+          showOrUpdateHub(false);
+        }
+        rebuildTrayMenu();
+      }
+    },
+    { type: 'separator' },
+    { label: ko ? '설정 및 안내' : 'Settings & Getting Started', click: () => openOnboardingWindow() },
+    { type: 'separator' },
+    { label: ko ? '종료' : 'Quit', click: () => app.quit() }
+  ]);
+  tray.setContextMenu(menu);
+}
+
 function setupTray(): void {
   tray = new Tray(createTrayIcon());
   tray.setToolTip('HTML Review Bridge');
-  const formatMenuShortcut = (acc: string) =>
-    acc
-      .split('+')
-      .map((p) => {
-        const l = p.trim().toLowerCase();
-        if (l === 'commandorcontrol' || l === 'cmdorctrl') return process.platform === 'darwin' ? '⌘ Command' : 'Ctrl';
-        if (l === 'command' || l === 'cmd') return '⌘ Command';
-        if (l === 'shift') return process.platform === 'darwin' ? '⇧ Shift' : 'Shift';
-        if (l === 'alt' || l === 'option') return process.platform === 'darwin' ? '⌥ Option' : 'Alt';
-        return p.trim();
-      })
-      .join(' + ');
-
-  const rebuildMenu = () => {
-    const settings = store.getSettings();
-    const hubVisible = Boolean(hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible());
-    const menu = Menu.buildFromTemplate([
-      { label: `코멘트 남기기 (${formatMenuShortcut(settings.shortcut)})`, click: () => void triggerAnnotationMode() },
-      {
-        label: hubVisible ? '플로팅 바 상단 메뉴 바로 숨기기' : '플로팅 바 표시',
-        click: () => {
-          if (hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible()) {
-            hubWindow.hide();
-          } else {
-            showOrUpdateHub(false);
-          }
-          rebuildMenu();
-        }
-      },
-      { type: 'separator' },
-      { label: '첫 실행 안내 및 설정', click: () => openOnboardingWindow() },
-      { type: 'separator' },
-      { label: '종료', click: () => app.quit() }
-    ]);
-    tray?.setContextMenu(menu);
-  };
-  rebuildMenu();
+  rebuildTrayMenu();
   updateTrayBadge();
-  tray.on('click', () => rebuildMenu());
+  tray.on('click', () => rebuildTrayMenu());
 }
 
 function registerIpcHandlers(): void {
@@ -479,9 +509,12 @@ function registerIpcHandlers(): void {
       ? ((payload as { autoResolve?: boolean }).autoResolve ?? store.getSettings().autoResolveOnSend)
       : store.getSettings().autoResolveOnSend;
 
-    const exported = exportBundleToFolder(store, active.id, undefined, options, true);
-    const bundle = buildExportBundle(active, store.getComments(active.id), options);
-    const withBundleDir = `${bundle.reviewMd}\n---\n- **첨부 캡처 묶음 폴더:** \`${exported.outputDir}\`\n`;
+    const lang = store.getSettings().language;
+    const effectiveOptions: ExportOptions = { language: lang, ...options };
+    const exported = exportBundleToFolder(store, active.id, undefined, effectiveOptions, true);
+    const bundle = buildExportBundle(active, store.getComments(active.id), effectiveOptions);
+    const folderLabel = lang === 'ko' ? '첨부 캡처 묶음 폴더' : 'Attached Screenshot Bundle Folder';
+    const withBundleDir = `${bundle.reviewMd}\n---\n- **${folderLabel}:** \`${exported.outputDir}\`\n`;
     clipboard.writeText(withBundleDir);
     if (autoResolve && exported.includedCommentIds.length > 0) {
       store.resolveComments(exported.includedCommentIds);
@@ -525,7 +558,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('hrb:preview-export', (_evt, options?: ExportOptions) => {
     const active = store.getActiveSession();
     if (!active) return null;
-    return buildExportBundle(active, store.getComments(active.id), options);
+    return buildExportBundle(active, store.getComments(active.id), {
+      language: store.getSettings().language,
+      ...options
+    });
   });
 
   ipcMain.handle('hrb:export-folder', async (_evt, payload?: { options?: ExportOptions; pickCustomDir?: boolean; autoResolve?: boolean }) => {
@@ -577,7 +613,7 @@ function registerIpcHandlers(): void {
     return { removedCount: removed.length };
   });
 
-  ipcMain.handle('hrb:list-orca-agents', () => listOrcaAgents());
+  ipcMain.handle('hrb:list-orca-agents', () => listOrcaAgents(store.getSettings().language));
 
   ipcMain.handle('hrb:pick-project-dir', async () => {
     const picked = await dialog.showOpenDialog({ properties: ['openDirectory'] });
@@ -591,9 +627,16 @@ function registerIpcHandlers(): void {
       payload: { orcaSessionId: string; kind: 'chat' | 'terminal'; terminalHandle?: string | null; options?: ExportOptions; customNote?: string; autoResolve?: boolean }
     ) => {
       const active = store.getActiveSession();
-      if (!active) return { ok: false, message: '활성 검토 세션이 없습니다.', bundleDir: '' };
+      const lang = store.getSettings().language;
+      if (!active) {
+        return {
+          ok: false,
+          message: lang === 'ko' ? '활성 검토 세션이 없습니다.' : 'No active review session.',
+          bundleDir: ''
+        };
+      }
 
-      const exported = exportBundleToFolder(store, active.id, undefined, payload.options, true);
+      const exported = exportBundleToFolder(store, active.id, undefined, { language: lang, ...payload.options }, true);
       const res = await sendBundleToOrca({
         orcaSessionId: payload.orcaSessionId,
         kind: payload.kind,
@@ -601,7 +644,8 @@ function registerIpcHandlers(): void {
         bundleDir: exported.outputDir,
         reviewMdPath: exported.reviewMdPath,
         commentCount: exported.includedCommentIds.length,
-        customNote: payload.customNote
+        customNote: payload.customNote,
+        language: lang
       });
 
       if (res.ok) {
@@ -624,15 +668,23 @@ function registerIpcHandlers(): void {
       payload: { projectPath: string; sessionId?: string; options?: ExportOptions; customNote?: string; autoResolve?: boolean }
     ) => {
       const active = store.getActiveSession();
-      if (!active) return { ok: false, message: '활성 검토 세션이 없습니다.', bundleDir: '' };
+      const lang = store.getSettings().language;
+      if (!active) {
+        return {
+          ok: false,
+          message: lang === 'ko' ? '활성 검토 세션이 없습니다.' : 'No active review session.',
+          bundleDir: ''
+        };
+      }
 
-      const exported = exportBundleToFolder(store, active.id, undefined, payload.options, true);
+      const exported = exportBundleToFolder(store, active.id, undefined, { language: lang, ...payload.options }, true);
       const res = await sendBundleToClaudeCode({
         projectPath: payload.projectPath || active.projectRootPath || '',
         sessionId: payload.sessionId,
         bundleDir: exported.outputDir,
         commentCount: exported.includedCommentIds.length,
-        customNote: payload.customNote
+        customNote: payload.customNote,
+        language: lang
       });
 
       if (res.ok) {
@@ -661,14 +713,31 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  ipcMain.handle('hrb:update-settings', (_evt, patch: Partial<{ shortcut: string; theme: 'light' | 'dark'; ocrEnabled: boolean; excludeAbsolutePaths: boolean }>) => {
-    const next = store.updateSettings(patch);
-    if (patch.shortcut) {
-      registerConfiguredShortcut(next.shortcut);
+  ipcMain.handle(
+    'hrb:update-settings',
+    (
+      _evt,
+      patch: Partial<{
+        shortcut: string;
+        theme: 'light' | 'dark';
+        language: AppLanguage;
+        ocrEnabled: boolean;
+        excludeAbsolutePaths: boolean;
+        exportRootDir: string;
+        autoCleanupExports: boolean;
+        autoResolveOnSend: boolean;
+      }>
+    ) => {
+      const next = store.updateSettings(patch);
+      if (patch.shortcut) {
+        registerConfiguredShortcut(next.shortcut);
+      }
+      updateTrayBadge();
+      rebuildTrayMenu();
+      broadcastStateUpdated();
+      return { settings: next, shortcutRegistered };
     }
-    hubWindow?.webContents.send('hrb:state-updated');
-    return { settings: next, shortcutRegistered };
-  });
+  );
 
   ipcMain.handle('hrb:open-screen-permission-settings', () => {
     if (process.platform === 'darwin') {

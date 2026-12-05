@@ -1,3 +1,4 @@
+export type AppLanguage = 'en' | 'ko';
 export type CaptureSource = 'screen_overlay' | 'dom_booster';
 export type TargetType = 'element' | 'area' | 'pin';
 export type CommentStatus = 'open' | 'resolved' | 'needs_reconfirm' | 'dismissed';
@@ -150,6 +151,7 @@ export interface ExportOptions {
   includeAgentInstructions?: boolean;
   selectedCommentIds?: string[];
   exportedAt?: string;
+  language?: AppLanguage;
 }
 
 export interface ExportBundle {
