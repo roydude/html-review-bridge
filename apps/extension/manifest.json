@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "HTML Review Bridge — DOM Booster",
+  "version": "0.1.0",
+  "description": "Optional DOM precision booster for HTML Review Bridge. Adds stable element anchoring, area drag, passthrough navigation, and re-anchoring directly inside Chrome/Edge.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "file://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "HTML Review Bridge — 주석 모드 전환"
+  },
+  "commands": {
+    "toggle-annotate": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+A",
+        "mac": "Command+Shift+A"
+      },
+      "description": "현재 탭에서 DOM 주석 모드를 켜거나 끕니다"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["file://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

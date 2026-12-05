@@ -1,0 +1,2420 @@
+<!DOCTYPE html>
+<html lang="ko" data-hud-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HTML Review Bridge — 인터랙티브 디자인 시안</title>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <style>
+    /* =========================================================
+       Design Tokens — Filee / CleanShot X Frosted Glass HUD
+       ========================================================= */
+    :root {
+      --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+      /* Accents: Coral (Screen/Pin/Focus) & Cobalt (DOM Precision) */
+      --coral: #F43F5E;
+      --coral-hover: #E11D48;
+      --coral-soft: rgba(244, 63, 94, 0.13);
+      --cobalt: #2563EB;
+      --cobalt-hover: #1D4ED8;
+      --cobalt-soft: rgba(37, 99, 235, 0.12);
+      --amber: #D97706;
+      --amber-soft: rgba(217, 119, 6, 0.14);
+      --emerald: #059669;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+
+      /* Light Glass HUD */
+      --hud-bg: rgba(255, 255, 255, 0.80);
+      --hud-bg-strong: rgba(255, 255, 255, 0.92);
+      --hud-card: rgba(255, 255, 255, 0.68);
+      --hud-card-hover: rgba(255, 255, 255, 0.94);
+      --hud-border: rgba(15, 23, 42, 0.10);
+      --hud-inner-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      --hud-shadow: 0 16px 40px -8px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+      --hud-text: #0F172A;
+      --hud-text-2: #475569;
+      --hud-text-3: #64748B;
+      --hud-chip-bg: rgba(15, 23, 42, 0.055);
+      --hud-chip-hover: rgba(15, 23, 42, 0.10);
+      --hud-divider: rgba(15, 23, 42, 0.08);
+      --hud-input-bg: rgba(255, 255, 255, 0.85);
+      --menubar-bg: rgba(248, 250, 252, 0.84);
+    }
+
+    html[data-hud-theme="dark"] {
+      --hud-bg: rgba(20, 22, 28, 0.80);
+      --hud-bg-strong: rgba(24, 27, 34, 0.92);
+      --hud-card: rgba(255, 255, 255, 0.055);
+      --hud-card-hover: rgba(255, 255, 255, 0.10);
+      --hud-border: rgba(255, 255, 255, 0.13);
+      --hud-inner-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      --hud-shadow: 0 20px 48px -8px rgba(0, 0, 0, 0.52), 0 4px 14px -2px rgba(0, 0, 0, 0.36);
+      --hud-text: #F8FAFC;
+      --hud-text-2: #CBD5E1;
+      --hud-text-3: #94A3B8;
+      --hud-chip-bg: rgba(255, 255, 255, 0.09);
+      --hud-chip-hover: rgba(255, 255, 255, 0.16);
+      --hud-divider: rgba(255, 255, 255, 0.10);
+      --hud-input-bg: rgba(12, 14, 18, 0.72);
+      --menubar-bg: rgba(18, 20, 25, 0.86);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      color: #0F172A;
+      background: #E2E8F0;
+      -webkit-font-smoothing: antialiased;
+      height: 100%;
+    }
+
+    /* =========================================================
+       Simulated OS Menu Bar (Hosts Tray Icon + Prototype Controls)
+       ========================================================= */
+    .os-menubar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 36px;
+      z-index: 9500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      background: var(--menubar-bg);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border-bottom: 1px solid var(--hud-border);
+      color: var(--hud-text);
+      font-size: 12px;
+      user-select: none;
+    }
+
+    .menubar-left, .menubar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .menubar-brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      padding-right: 6px;
+    }
+
+    .menubar-sep {
+      width: 1px;
+      height: 14px;
+      background: var(--hud-divider);
+      margin: 0 2px;
+    }
+
+    .mb-seg {
+      display: inline-flex;
+      background: var(--hud-chip-bg);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .mb-seg button {
+      border: none;
+      background: transparent;
+      color: var(--hud-text-2);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .mb-seg button.active {
+      background: var(--hud-bg-strong);
+      color: var(--hud-text);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+      font-weight: 600;
+    }
+
+    .mb-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--hud-border);
+      background: var(--hud-chip-bg);
+      color: var(--hud-text);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 4px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 140ms ease, transform 120ms ease;
+    }
+    .mb-btn:hover { background: var(--hud-chip-hover); }
+    .mb-btn:active { transform: scale(0.98); }
+
+    .mb-btn-primary {
+      background: var(--coral);
+      border-color: transparent;
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+    .mb-btn-primary:hover { background: var(--coral-hover); }
+    .mb-btn-primary.dom-active {
+      background: var(--cobalt);
+    }
+    .mb-btn-primary.dom-active:hover { background: var(--cobalt-hover); }
+
+    .tray-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      display: inline-block;
+    }
+
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(15, 23, 42, 0.08);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      color: inherit;
+    }
+    html[data-hud-theme="dark"] kbd {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+    .mb-btn-primary kbd {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.30);
+    }
+
+    /* =========================================================
+       Simulated Existing Browser Chrome (Chrome-like Tab Bar)
+       ========================================================= */
+    .browser-shell {
+      padding-top: 36px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #F1F5F9;
+    }
+
+    .browser-bar {
+      position: sticky;
+      top: 36px;
+      z-index: 100;
+      height: 44px;
+      background: #FFFFFF;
+      border-bottom: 1px solid #E2E8F0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+      font-size: 12.5px;
+      color: #475569;
+    }
+
+    .traffic-lights {
+      display: flex;
+      gap: 6px;
+    }
+    .traffic-lights span {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      display: block;
+    }
+    .tl-red { background: #FF5F56; }
+    .tl-yellow { background: #FFBD2E; }
+    .tl-green { background: #27C93F; }
+
+    .address-bar {
+      flex: 1;
+      max-width: 640px;
+      height: 28px;
+      background: #F1F5F9;
+      border-radius: 999px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #334155;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .ext-indicator {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #EFF6FF;
+      color: #1D4ED8;
+      border: 1px solid #BFDBFE;
+      font-weight: 500;
+    }
+    .ext-indicator.off {
+      background: #F8FAFC;
+      color: #64748B;
+      border-color: #E2E8F0;
+    }
+
+    /* =========================================================
+       Fake Korean HTML Fixtures (Report & Slide)
+       ========================================================= */
+    .doc-stage {
+      position: relative;
+      flex: 1;
+      padding: 36px 24px 120px;
+    }
+
+    .report-doc {
+      max-width: 980px;
+      margin: 0 auto;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 16px;
+      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.04);
+      padding: 48px 52px;
+    }
+
+    .report-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 1px solid #E2E8F0;
+      padding-bottom: 24px;
+      margin-bottom: 32px;
+    }
+
+    .report-header h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      letter-spacing: -0.03em;
+      color: #0F172A;
+    }
+
+    .report-meta {
+      font-size: 13px;
+      color: #64748B;
+      margin: 0;
+    }
+
+    .report-section {
+      margin-bottom: 40px;
+    }
+
+    .report-section h2 {
+      font-size: 18px;
+      letter-spacing: -0.02em;
+      margin: 0 0 16px;
+      color: #0F172A;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .kpi-card {
+      padding: 20px;
+      border-radius: 12px;
+      border: 1px solid #E2E8F0;
+      background: #F8FAFC;
+    }
+
+    .kpi-label {
+      font-size: 12.5px;
+      color: #64748B;
+      margin: 0 0 8px;
+    }
+
+    .kpi-value {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin: 0 0 6px;
+      color: #0F172A;
+    }
+
+    .kpi-delta {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #059669;
+      margin: 0;
+    }
+
+    .chart-box {
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 22px 24px;
+      background: #FFFFFF;
+    }
+
+    .chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .chart-title {
+      font-size: 14.5px;
+      font-weight: 650;
+      margin: 0;
+    }
+
+    .tab-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .doc-tab {
+      border: 1px solid #CBD5E1;
+      background: #FFFFFF;
+      color: #475569;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      padding: 5px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .doc-tab.active {
+      background: #0F172A;
+      color: #FFFFFF;
+      border-color: #0F172A;
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    .data-table th, .data-table td {
+      text-align: left;
+      padding: 12px 14px;
+      border-bottom: 1px solid #E2E8F0;
+    }
+    .data-table th {
+      color: #64748B;
+      font-weight: 600;
+      background: #F8FAFC;
+    }
+
+    /* Slide Fixture */
+    .slide-deck {
+      max-width: 980px;
+      margin: 0 auto;
+    }
+    .slide-frame {
+      aspect-ratio: 16 / 9;
+      background: linear-gradient(145deg, #0F172A 0%, #1E293B 100%);
+      color: #F8FAFC;
+      border-radius: 18px;
+      padding: 54px 60px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+      position: relative;
+      overflow: hidden;
+    }
+    .slide-frame h1 {
+      font-size: 36px;
+      letter-spacing: -0.03em;
+      margin: 0 0 12px;
+      line-height: 1.25;
+    }
+    .slide-sub {
+      font-size: 16px;
+      color: #CBD5E1;
+      margin: 0;
+      max-width: 640px;
+      line-height: 1.6;
+    }
+    .slide-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+      margin-top: 24px;
+    }
+    .slide-card {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .slide-card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: #FFFFFF;
+    }
+    .slide-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: #CBD5E1;
+      line-height: 1.55;
+    }
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      color: #94A3B8;
+    }
+    .slide-nav-btns {
+      display: flex;
+      gap: 8px;
+      margin-top: 16px;
+      justify-content: center;
+    }
+    .slide-nav-btn {
+      border: 1px solid #CBD5E1;
+      background: #FFFFFF;
+      color: #334155;
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+
+    .hidden { display: none !important; }
+
+    /* =========================================================
+       HUD: Top Active Mode Capsule (Appears only while Annotating)
+       ========================================================= */
+    .mode-capsule {
+      position: fixed;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-6px);
+      z-index: 9400;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--hud-bg);
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      border: 1px solid var(--hud-border);
+      box-shadow: var(--hud-shadow), var(--hud-inner-bevel);
+      color: var(--hud-text);
+      font-size: 12.5px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .mode-capsule.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+      pointer-events: auto;
+    }
+    .mode-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 650;
+    }
+    .mode-badge.dom {
+      background: var(--cobalt-soft);
+      color: var(--cobalt);
+    }
+    .mode-badge.screen {
+      background: var(--coral-soft);
+      color: var(--coral);
+    }
+    .mode-badge.passthrough {
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+
+    /* =========================================================
+       HUD: Screen Overlay Dimmer & Selection Boxes
+       ========================================================= */
+    .screen-scrim {
+      position: fixed;
+      inset: 36px 0 0 0;
+      z-index: 9100;
+      background: rgba(15, 23, 42, 0.14);
+      cursor: crosshair;
+      display: none;
+    }
+    .screen-scrim.active { display: block; }
+
+    .dom-hover-box {
+      position: fixed;
+      z-index: 9150;
+      pointer-events: none;
+      border: 2px solid var(--cobalt);
+      background: rgba(37, 99, 235, 0.08);
+      border-radius: 6px;
+      transition: all 60ms ease-out;
+      display: none;
+    }
+    .dom-hover-label {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 0;
+      background: #1E293B;
+      color: #FFFFFF;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+    }
+
+    .drag-box {
+      position: fixed;
+      z-index: 9200;
+      pointer-events: none;
+      border: 2px solid var(--coral);
+      background: rgba(244, 63, 94, 0.12);
+      border-radius: 6px;
+      display: none;
+    }
+    .drag-size-pill {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 6px);
+      background: var(--coral);
+      color: #FFFFFF;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+
+    /* Live Document Pins */
+    .pin-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 500;
+    }
+    .doc-pin {
+      position: absolute;
+      pointer-events: auto;
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: var(--cobalt);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.28);
+      cursor: pointer;
+      transform: translate(-50%, -50%);
+      transition: transform 140ms ease;
+    }
+    .doc-pin:hover { transform: translate(-50%, -50%) scale(1.14); }
+    .doc-pin.area { background: var(--coral); }
+    .doc-pin.resolved { background: var(--emerald); opacity: 0.65; }
+    .doc-pin.pulse {
+      animation: pinPulse 0.9s ease 2;
+    }
+    @keyframes pinPulse {
+      0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65); }
+      100% { box-shadow: 0 0 0 18px rgba(244, 63, 94, 0); }
+    }
+
+    /* =========================================================
+       HUD: Quick Composer Popover (Right Next to Click/Drag)
+       ========================================================= */
+    .composer-popover {
+      position: fixed;
+      z-index: 9350;
+      width: 332px;
+      border-radius: 16px;
+      padding: 14px;
+      background: var(--hud-bg-strong);
+      backdrop-filter: blur(26px) saturate(190%);
+      -webkit-backdrop-filter: blur(26px) saturate(190%);
+      border: 1px solid var(--hud-border);
+      box-shadow: var(--hud-shadow), var(--hud-inner-bevel);
+      color: var(--hud-text);
+      display: none;
+    }
+    .composer-popover.open {
+      display: block;
+      animation: popIn 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95) translateY(4px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .composer-target {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--hud-text-2);
+      margin-bottom: 8px;
+      overflow: hidden;
+    }
+    .composer-target-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ocr-hint {
+      font-size: 11px;
+      color: var(--hud-text-2);
+      background: var(--hud-chip-bg);
+      padding: 5px 8px;
+      border-radius: 7px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .composer-textarea {
+      width: 100%;
+      min-height: 76px;
+      resize: none;
+      border-radius: 10px;
+      border: 1px solid var(--hud-border);
+      background: var(--hud-input-bg);
+      color: var(--hud-text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 10px 11px;
+      outline: none;
+    }
+    .composer-textarea:focus {
+      border-color: var(--cobalt);
+      box-shadow: 0 0 0 3px var(--cobalt-soft);
+    }
+
+    .tag-row {
+      display: flex;
+      gap: 5px;
+      margin: 9px 0 11px;
+    }
+    .tag-chip {
+      border: 1px solid var(--hud-border);
+      background: var(--hud-chip-bg);
+      color: var(--hud-text-2);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .tag-chip.selected {
+      background: var(--cobalt-soft);
+      border-color: var(--cobalt);
+      color: var(--cobalt);
+      font-weight: 600;
+    }
+
+    .composer-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* =========================================================
+       HUD: Bottom-Right Floating Pill & Slide-Up Mini Drawer
+       ========================================================= */
+    .floating-hub {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 9300;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+    }
+
+    .floating-pill {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 9px 7px 13px;
+      border-radius: 999px;
+      background: var(--hud-bg);
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      border: 1px solid var(--hud-border);
+      box-shadow: var(--hud-shadow), var(--hud-inner-bevel);
+      color: var(--hud-text);
+      font-size: 12.5px;
+      transition: transform 140ms ease;
+    }
+    .floating-pill:hover { transform: translateY(-1px); }
+
+    .pill-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: var(--coral);
+      color: #FFFFFF;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    .pill-file {
+      max-width: 190px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+      color: var(--hud-text);
+      cursor: pointer;
+    }
+
+    .pill-changed {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--amber);
+      background: var(--amber-soft);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .hud-btn {
+      border: 1px solid var(--hud-border);
+      background: var(--hud-chip-bg);
+      color: var(--hud-text);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 550;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 120ms ease;
+    }
+    .hud-btn:hover { background: var(--hud-chip-hover); }
+
+    .hud-btn-accent {
+      background: var(--coral);
+      border-color: transparent;
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+    .hud-btn-accent:hover { background: var(--coral-hover); }
+
+    .hud-btn-cobalt {
+      background: var(--cobalt);
+      border-color: transparent;
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+    .hud-btn-cobalt:hover { background: var(--cobalt-hover); }
+
+    /* Mini Review Drawer */
+    .review-drawer {
+      width: 392px;
+      max-height: min(620px, calc(100vh - 130px));
+      border-radius: 20px;
+      background: var(--hud-bg);
+      backdrop-filter: blur(28px) saturate(190%);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      border: 1px solid var(--hud-border);
+      box-shadow: var(--hud-shadow), var(--hud-inner-bevel);
+      color: var(--hud-text);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .review-drawer.open {
+      display: flex;
+      animation: drawerUp 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    @keyframes drawerUp {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .drawer-header {
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--hud-divider);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .drawer-top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .drawer-title {
+      font-size: 13.5px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .drawer-doc-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--hud-text-2);
+      background: var(--hud-chip-bg);
+      padding: 6px 10px;
+      border-radius: 9px;
+    }
+    .drawer-filters {
+      display: flex;
+      gap: 6px;
+    }
+    .filter-pill {
+      border: none;
+      background: transparent;
+      color: var(--hud-text-2);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 4px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .filter-pill.active {
+      background: var(--hud-chip-hover);
+      color: var(--hud-text);
+      font-weight: 650;
+    }
+
+    .drawer-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .comment-card {
+      padding: 12px;
+      border-radius: 13px;
+      background: var(--hud-card);
+      border: 1px solid var(--hud-border);
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .comment-card:hover { background: var(--hud-card-hover); }
+    .comment-card.reconfirm {
+      border-color: rgba(217, 119, 6, 0.45);
+      background: var(--amber-soft);
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+      font-size: 11.5px;
+    }
+    .card-meta-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .num-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: var(--cobalt);
+      flex-shrink: 0;
+    }
+    .num-badge.screen { background: var(--coral); }
+    .num-badge.reconfirm { background: var(--amber); }
+
+    .status-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .status-open { background: var(--cobalt-soft); color: var(--cobalt); }
+    .status-reconfirm { background: var(--amber-soft); color: var(--amber); }
+    .status-resolved { background: var(--emerald-soft); color: var(--emerald); }
+
+    .card-body {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--hud-text);
+      margin: 0 0 8px;
+      word-break: keep-all;
+    }
+
+    .card-thumb-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 8px;
+      border-radius: 9px;
+      background: var(--hud-chip-bg);
+      margin-bottom: 9px;
+    }
+    .mini-shot {
+      width: 66px;
+      height: 40px;
+      border-radius: 6px;
+      border: 1px solid var(--hud-border);
+      background: #FFFFFF;
+      flex-shrink: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .card-anchor-info {
+      font-size: 11px;
+      color: var(--hud-text-2);
+      min-width: 0;
+      flex: 1;
+    }
+    .card-anchor-code {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--hud-text-3);
+      margin-top: 2px;
+    }
+
+    .card-actions {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .mini-action {
+      border: 1px solid var(--hud-border);
+      background: transparent;
+      color: var(--hud-text-2);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .mini-action:hover {
+      background: var(--hud-chip-hover);
+      color: var(--hud-text);
+    }
+    .mini-action.warn {
+      border-color: var(--amber);
+      color: var(--amber);
+      font-weight: 600;
+    }
+
+    .drawer-footer {
+      padding: 12px 14px;
+      border-top: 1px solid var(--hud-divider);
+      display: flex;
+      gap: 8px;
+    }
+    .drawer-footer button {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+    }
+
+    /* =========================================================
+       HUD: Modals (Export Preview & Welcome Onboarding)
+       ========================================================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9600;
+      background: rgba(15, 23, 42, 0.34);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .glass-modal {
+      width: 680px;
+      max-width: 100%;
+      max-height: calc(100vh - 72px);
+      border-radius: 22px;
+      background: var(--hud-bg-strong);
+      backdrop-filter: blur(28px) saturate(190%);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      border: 1px solid var(--hud-border);
+      box-shadow: var(--hud-shadow), var(--hud-inner-bevel);
+      color: var(--hud-text);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: popIn 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .modal-head {
+      padding: 18px 22px 14px;
+      border-bottom: 1px solid var(--hud-divider);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-head h3 {
+      margin: 0;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .modal-body {
+      padding: 18px 22px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal-foot {
+      padding: 14px 22px;
+      border-top: 1px solid var(--hud-divider);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .preview-code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.6;
+      background: var(--hud-input-bg);
+      border: 1px solid var(--hud-border);
+      border-radius: 12px;
+      padding: 14px;
+      max-height: 280px;
+      overflow: auto;
+      white-space: pre-wrap;
+      color: var(--hud-text);
+      margin: 0;
+    }
+
+    .privacy-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--hud-chip-bg);
+      font-size: 12.5px;
+    }
+
+    .onboard-step {
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--hud-card);
+      border: 1px solid var(--hud-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .onboard-step h4 {
+      margin: 0 0 4px;
+      font-size: 13.5px;
+    }
+    .onboard-step p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--hud-text-2);
+      line-height: 1.5;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 84px;
+      left: 50%;
+      transform: translateX(-50%) translateY(8px);
+      z-index: 9800;
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: #0F172A;
+      color: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 500;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.28);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================================
+       Simulated OS Menu Bar (Tray + Prototype Switcher)
+       ========================================================= -->
+  <header class="os-menubar" data-hud-ignore="true">
+    <div class="menubar-left">
+      <div class="menubar-brand">
+        <span class="tray-dot"></span>
+        <span>HTML Review Bridge</span>
+      </div>
+      <div class="menubar-sep"></div>
+      <div class="mb-seg" title="현재 브라우저 상태를 시뮬레이션합니다">
+        <button id="simModeDom" class="active" type="button">DOM 부스트 (확장 ON)</button>
+        <button id="simModeScreen" type="button">화면 오버레이 (확장 OFF)</button>
+      </div>
+      <div class="mb-seg" title="검토할 가짜 한국어 HTML 전환">
+        <button id="docReportBtn" class="active" type="button">보고서형 HTML</button>
+        <button id="docSlideBtn" type="button">슬라이드형 HTML</button>
+      </div>
+    </div>
+
+    <div class="menubar-right">
+      <button id="mutateDocBtn" class="mb-btn" type="button" title="원본 HTML이 수정되어 재확인이 필요한 상황을 시뮬레이션합니다">↻ 문서 수정 테스트</button>
+      <button id="openOnboardBtn" class="mb-btn" type="button">첫 실행 온보딩</button>
+      <button id="themeToggleBtn" class="mb-btn" type="button">다크 글래스</button>
+      <button id="triggerAnnotateBtn" class="mb-btn mb-btn-primary dom-active" type="button">
+        주석 시작 <kbd>⌘⇧A</kbd>
+      </button>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       Simulated Existing Browser Window (User's Usual Chrome)
+       ========================================================= -->
+  <div class="browser-shell">
+    <div class="browser-bar" data-hud-ignore="true">
+      <div class="traffic-lights">
+        <span class="tl-red"></span>
+        <span class="tl-yellow"></span>
+        <span class="tl-green"></span>
+      </div>
+      <div class="address-bar" id="addressBar">
+        <span>file:///.../fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html</span>
+      </div>
+      <div class="ext-indicator" id="extIndicator">
+        <span class="tray-dot" style="background:var(--cobalt);"></span>
+        <span>DOM 부스터 연결됨</span>
+      </div>
+    </div>
+
+    <!-- Underlying Fake Korean HTML Content -->
+    <main class="doc-stage" id="docStage">
+      <div class="pin-layer" id="pinLayer" data-hud-ignore="true"></div>
+
+      <!-- Fixture 1: Korean Report HTML (100% Fake Data) -->
+      <article class="report-doc" id="reportFixture" data-section="문서 전체">
+        <div class="report-header" data-section="헤더 요약">
+          <div>
+            <h1 id="report-main-title">2026 상반기 가상 운영 보고서</h1>
+            <p class="report-meta">가상 프로덕트 본부 · 작성 기준 2026년 6월 · 샘플 데이터</p>
+          </div>
+          <span style="font-size:12px; color:#64748B; background:#F1F5F9; padding:5px 10px; border-radius:999px;">v2.4 초안</span>
+        </div>
+
+        <section class="report-section" id="section-kpi" data-section="1. 핵심 운영 지표">
+          <h2>1. 핵심 운영 지표</h2>
+          <div class="kpi-grid">
+            <div class="kpi-card" data-testid="kpi-active-teams">
+              <p class="kpi-label">활성 프로젝트 팀</p>
+              <p class="kpi-value">142명</p>
+              <p class="kpi-delta">전년 대비 +12%</p>
+            </div>
+            <div class="kpi-card" id="mutable-kpi-card" data-testid="kpi-review-time">
+              <p class="kpi-label">평균 검토 소요 시간</p>
+              <p class="kpi-value" id="mutable-kpi-value">18.4분</p>
+              <p class="kpi-delta">전년 대비 +12%</p>
+            </div>
+            <div class="kpi-card" data-testid="kpi-resolve-rate">
+              <p class="kpi-label">1차 수정 반영률</p>
+              <p class="kpi-value">91.5%</p>
+              <p class="kpi-delta">전월 대비 +4.2%p</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="report-section" id="section-chart" data-section="2. 월별 처리량 추이">
+          <h2>2. 월별 처리량 추이</h2>
+          <div class="chart-box">
+            <div class="chart-head">
+              <p class="chart-title">월별 문서 검토 완료 건수 (가상 수치)</p>
+              <div class="tab-row">
+                <button class="doc-tab active" type="button" data-chart-tab="all">전체</button>
+                <button class="doc-tab" type="button" data-chart-tab="mobile">모바일</button>
+                <button class="doc-tab" type="button" data-chart-tab="web">웹</button>
+              </div>
+            </div>
+            <!-- SVG Chart simulating canvas/chart overlap issue -->
+            <svg id="trend-chart-svg" viewBox="0 0 820 210" width="100%" height="210" style="display:block; background:#F8FAFC; border-radius:10px;">
+              <line x1="50" y1="175" x2="790" y2="175" stroke="#CBD5E1" stroke-width="1"/>
+              <line x1="50" y1="125" x2="790" y2="125" stroke="#E2E8F0" stroke-dasharray="4 4"/>
+              <line x1="50" y1="75" x2="790" y2="75" stroke="#E2E8F0" stroke-dasharray="4 4"/>
+              <!-- Bars -->
+              <rect x="95" y="108" width="54" height="67" rx="6" fill="#3B82F6"/>
+              <rect x="215" y="92" width="54" height="83" rx="6" fill="#3B82F6"/>
+              <rect x="335" y="76" width="54" height="99" rx="6" fill="#3B82F6"/>
+              <rect x="455" y="64" width="54" height="111" rx="6" fill="#2563EB"/>
+              <rect x="575" y="52" width="54" height="123" rx="6" fill="#2563EB"/>
+              <rect x="695" y="38" width="54" height="137" rx="6" fill="#1D4ED8"/>
+              <!-- Intentional overlapping legend for realistic review -->
+              <rect x="565" y="20" width="215" height="30" rx="7" fill="rgba(255,255,255,0.92)" stroke="#CBD5E1"/>
+              <circle cx="584" cy="35" r="5" fill="#2563EB"/>
+              <text x="596" y="39" font-size="12" fill="#334155">완료 건수</text>
+              <circle cx="670" cy="35" r="5" fill="#F43F5E"/>
+              <text x="682" y="39" font-size="12" fill="#334155">목표선 (범례 겹침)</text>
+              <!-- Labels -->
+              <text x="122" y="195" text-anchor="middle" font-size="12" fill="#64748B">1월</text>
+              <text x="242" y="195" text-anchor="middle" font-size="12" fill="#64748B">2월</text>
+              <text x="362" y="195" text-anchor="middle" font-size="12" fill="#64748B">3월</text>
+              <text x="482" y="195" text-anchor="middle" font-size="12" fill="#64748B">4월</text>
+              <text x="602" y="195" text-anchor="middle" font-size="12" fill="#64748B">5월</text>
+              <text x="722" y="195" text-anchor="middle" font-size="12" fill="#64748B">6월</text>
+              <text x="722" y="32" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">428건</text>
+            </svg>
+          </div>
+        </section>
+
+        <section class="report-section" id="section-table" data-section="3. 팀별 세부 현황">
+          <h2>3. 팀별 세부 현황</h2>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>가상 팀명</th>
+                <th>검토 문서</th>
+                <th>증감률</th>
+                <th>비고</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>디자인 시스템 셀</td>
+                <td>64건</td>
+                <td>전년 대비 +12%</td>
+                <td>세부 보기</td>
+              </tr>
+              <tr>
+                <td>데이터 플랫폼 셀</td>
+                <td>51건</td>
+                <td>전년 대비 +18%</td>
+                <td>세부 보기</td>
+              </tr>
+              <tr>
+                <td>문서 자동화 셀</td>
+                <td>39건</td>
+                <td>전년 대비 +9%</td>
+                <td>세부 보기</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </article>
+
+      <!-- Fixture 2: Korean Slide Deck HTML (100% Fake Data) -->
+      <div class="slide-deck hidden" id="slideFixture">
+        <section class="slide-frame" id="activeSlideFrame" data-slide="1" data-section="슬라이드 1 · 프로젝트 개요">
+          <div>
+            <p style="font-size:13px; color:#93C5FD; margin:0 0 12px; font-weight:600;" id="slideKicker">SLIDE 1 / 3 · 가상 프로젝트 제안서</p>
+            <h1 id="slideTitle">보던 화면 그대로,<br/>1초 만에 코멘트를 남기다</h1>
+            <p class="slide-sub" id="slideSubtitle">별도 뷰어로 전환하지 않고 기존 브라우저 위에서 바로 피드백을 모아 AI 에이전트에 전달하는 로컬 브리지 설계안입니다.</p>
+            <div class="slide-cards" id="slideCards">
+              <div class="slide-card">
+                <h3>전환 없는 호출</h3>
+                <p>트레이에 상주하다가 단축키 한 번으로 오버레이가 열립니다.</p>
+              </div>
+              <div class="slide-card">
+                <h3>2단계 정밀도</h3>
+                <p>기본은 화면 캡처+로컬 OCR, 확장 연결 시 DOM 경로까지 자동 수집합니다.</p>
+              </div>
+              <div class="slide-card">
+                <h3>로컬 우선 보안</h3>
+                <p>원본 HTML을 수정하지 않으며 절대 경로는 기본 내보내기에서 제외합니다.</p>
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">
+            <span>가상 프로젝트 제안 발표.html</span>
+            <span id="slidePageNum">1 / 3</span>
+          </div>
+        </section>
+        <div class="slide-nav-btns" data-hud-ignore="true">
+          <button class="slide-nav-btn" id="prevSlideBtn" type="button">← 이전 슬라이드</button>
+          <button class="slide-nav-btn" id="nextSlideBtn" type="button">다음 슬라이드 →</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- =========================================================
+       HUD Overlays: Top Mode Capsule, Hover Box, Drag Box, Scrim
+       ========================================================= -->
+  <div class="mode-capsule" id="modeCapsule" data-hud-ignore="true">
+    <span class="mode-badge dom" id="modeBadge">DOM 정밀 모드</span>
+    <span id="modeGuideText">요소 클릭 또는 영역 드래그 · Alt 홀드로 페이지 조작</span>
+    <kbd>Esc</kbd>
+  </div>
+
+  <div class="screen-scrim" id="screenScrim" data-hud-ignore="true"></div>
+
+  <div class="dom-hover-box" id="domHoverBox" data-hud-ignore="true">
+    <div class="dom-hover-label" id="domHoverLabel">p.kpi-value</div>
+  </div>
+
+  <div class="drag-box" id="dragBox" data-hud-ignore="true">
+    <div class="drag-size-pill" id="dragSizePill">240 × 96</div>
+  </div>
+
+  <!-- =========================================================
+       HUD: Quick Comment Composer Popover
+       ========================================================= -->
+  <div class="composer-popover" id="composerPopover" data-hud-ignore="true">
+    <div class="composer-target">
+      <span class="mode-badge dom" id="composerBadge">요소</span>
+      <span class="composer-target-text" id="composerTargetText">1. 핵심 운영 지표 · p.kpi-value</span>
+    </div>
+    <div class="ocr-hint hidden" id="composerOcrHint">
+      <span>로컬 OCR:</span>
+      <strong id="composerOcrText" style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></strong>
+    </div>
+    <textarea class="composer-textarea" id="composerTextarea" placeholder="수정할 내용을 간단히 적어주세요..."></textarea>
+    <div class="tag-row" id="composerTags">
+      <button class="tag-chip selected" type="button" data-tag="문구">문구</button>
+      <button class="tag-chip" type="button" data-tag="레이아웃">레이아웃</button>
+      <button class="tag-chip" type="button" data-tag="데이터">데이터</button>
+      <button class="tag-chip" type="button" data-tag="질문">질문</button>
+    </div>
+    <div class="composer-actions">
+      <button class="mini-action" id="composerCopySingleBtn" type="button">이 요소만 복사</button>
+      <div style="display:flex; gap:6px;">
+        <button class="hud-btn" id="composerCancelBtn" type="button">취소</button>
+        <button class="hud-btn hud-btn-cobalt" id="composerSaveBtn" type="button">저장 <kbd>⌘↵</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       HUD: Bottom-Right Floating Pill + Slide-Up Mini Drawer
+       ========================================================= -->
+  <div class="floating-hub" data-hud-ignore="true">
+    <section class="review-drawer" id="reviewDrawer" aria-label="검토 코멘트 드로어">
+      <div class="drawer-header">
+        <div class="drawer-top-row">
+          <span class="drawer-title">검토 코멘트</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="mode-badge dom" id="drawerModeBadge">DOM 연결됨</span>
+            <button class="mini-action" id="closeDrawerBtn" type="button">접기</button>
+          </div>
+        </div>
+        <div class="drawer-doc-row">
+          <span id="drawerDocName" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">reports/2026 상반기 가상 운영 보고서.html</span>
+          <span id="drawerDocStatus" style="color:var(--emerald); font-weight:600; flex-shrink:0;">최신</span>
+        </div>
+        <div class="drawer-filters" id="drawerFilters">
+          <button class="filter-pill active" type="button" data-filter="all">전체</button>
+          <button class="filter-pill" type="button" data-filter="open">열림</button>
+          <button class="filter-pill" type="button" data-filter="reconfirm">재확인</button>
+          <button class="filter-pill" type="button" data-filter="resolved">해결</button>
+        </div>
+      </div>
+
+      <div class="drawer-list" id="drawerList"></div>
+
+      <div class="drawer-footer">
+        <button class="hud-btn" id="drawerCopyAllBtn" type="button">전체 복사</button>
+        <button class="hud-btn hud-btn-accent" id="drawerExportBtn" type="button">검토 묶음 내보내기</button>
+      </div>
+    </section>
+
+    <div class="floating-pill" id="floatingPill">
+      <span class="pill-count" id="pillCount">2</span>
+      <span class="pill-file" id="pillFileName" title="클릭해서 코멘트 드로어 열기">2026 상반기 가상 운영 보고서.html</span>
+      <span class="pill-changed hidden" id="pillChangedBadge">재확인 1</span>
+      <button class="hud-btn" id="pillCopyBtn" type="button">복사</button>
+      <button class="hud-btn hud-btn-accent" id="pillDrawerToggle" type="button">열기 ▴</button>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       HUD: Export Preview & Privacy Confirmation Modal
+       ========================================================= -->
+  <div class="modal-backdrop" id="exportModal" data-hud-ignore="true">
+    <div class="glass-modal">
+      <div class="modal-head">
+        <h3>검토 묶음 미리보기 및 내보내기</h3>
+        <button class="mini-action" id="closeExportModalBtn" type="button">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div class="privacy-row">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="excludeAbsPathCheck" checked />
+            <span><strong>절대 경로 제외</strong> (파일명과 프로젝트 상대 경로만 포함)</span>
+          </label>
+          <span style="font-size:11.5px; color:var(--emerald); font-weight:600;">로컬 전용 · 자동 업로드 없음</span>
+        </div>
+
+        <div class="mb-seg" style="align-self:flex-start;">
+          <button id="tabPreviewMd" class="active" type="button">review.md</button>
+          <button id="tabPreviewJson" type="button">review.json</button>
+        </div>
+
+        <pre class="preview-code" id="exportPreviewCode"></pre>
+
+        <div style="font-size:12px; color:var(--hud-text-2); display:flex; align-items:center; justify-content:space-between;">
+          <span id="exportBundleSummary">포함 파일: review.md, review.json, PNG 캡처 2장</span>
+          <span>원본 HTML 파일은 수정되지 않습니다</span>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="hud-btn" id="modalCopyMdBtn" type="button">Markdown만 복사</button>
+        <div style="display:flex; gap:8px;">
+          <button class="hud-btn" id="modalDownloadMdBtn" type="button">폴더/파일 저장 (시뮬레이션)</button>
+          <button class="hud-btn hud-btn-accent" id="modalZipBtn" type="button">ZIP 묶음 내보내기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       HUD: 1-Screen Welcome Onboarding Preview Modal
+       ========================================================= -->
+  <div class="modal-backdrop" id="onboardModal" data-hud-ignore="true">
+    <div class="glass-modal" style="width:560px;">
+      <div class="modal-head">
+        <h3>HTML Review Bridge 시작하기</h3>
+        <button class="mini-action" id="closeOnboardBtn" type="button">닫기</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0; font-size:13px; color:var(--hud-text-2); line-height:1.6;">
+          HTML 기본 실행 앱을 바꿀 필요가 없습니다. 평소 쓰던 브라우저에서 문서를 보다가 단축키 한 번으로 코멘트를 남기세요.
+        </p>
+
+        <div class="onboard-step">
+          <div>
+            <h4>1. 주석 호출 단축키</h4>
+            <p>어느 화면에서든 단축키를 누르면 즉시 코멘트 모드가 열립니다.</p>
+          </div>
+          <kbd style="font-size:12px; padding:5px 10px;">⌘ + Shift + A</kbd>
+        </div>
+
+        <div class="onboard-step">
+          <div>
+            <h4>2. 화면 캡처 권한 (macOS 최초 1회)</h4>
+            <p>확장 없이 모든 브라우저와 화면에서 영역을 캡처하기 위해 필요합니다.</p>
+          </div>
+          <button class="hud-btn hud-btn-cobalt" type="button" onclick="showToast('macOS 시스템 설정 > 화면 녹화 창을 엽니다')">권한 설정</button>
+        </div>
+
+        <div class="onboard-step">
+          <div>
+            <h4>3. [선택] Chrome/Edge DOM 부스터 추가</h4>
+            <p>설치하지 않아도 바로 쓸 수 있습니다. 추가 후 <code>파일 URL에 대한 액세스 허용</code>을 켜면 로컬 HTML의 요소 경로와 자동 재매칭까지 지원합니다.</p>
+          </div>
+          <button class="hud-btn" type="button" onclick="showToast('Chrome/Edge 확장 설치 안내를 엽니다')">선택 설치</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span style="font-size:11.5px; color:var(--hud-text-3);">완료하면 메뉴 막대에 조용히 상주합니다</span>
+        <button class="hud-btn hud-btn-accent" id="finishOnboardBtn" type="button">트레이로 숨기기</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" data-hud-ignore="true"></div>
+
+  <script>
+    /* =========================================================
+       Prototype State & Realistic Preloaded Sample Comments
+       ========================================================= */
+    const state = {
+      simMode: 'dom',          // 'dom' | 'screen'
+      docType: 'report',       // 'report' | 'slide'
+      slideIndex: 0,
+      annotating: false,
+      passthrough: false,
+      reanchorCommentId: null,
+      drawerOpen: false,
+      filter: 'all',
+      exportTab: 'md',
+      docMutated: false,
+      hoveredEl: null,
+      pendingTarget: null,
+      selectedTag: '문구',
+      dragging: false,
+      dragStart: null,
+      comments: [
+        {
+          id: 'c1',
+          number: 1,
+          source: 'dom',
+          targetType: 'element',
+          status: 'open',
+          tag: '문구',
+          section: '1. 핵심 운영 지표',
+          selector: 'section#section-kpi > div.kpi-grid > div[data-testid="kpi-active-teams"] > p.kpi-value',
+          exactText: '142명',
+          ocrText: null,
+          body: "수치 단위 '명'을 '팀'으로 수정해 주세요. 라벨은 '활성 프로젝트 팀'인데 단위가 어색합니다.",
+          anchorSelectorForPin: '[data-testid="kpi-active-teams"] .kpi-value',
+          pinPos: null,
+          docType: 'report'
+        },
+        {
+          id: 'c2',
+          number: 2,
+          source: 'screen',
+          targetType: 'area',
+          status: 'open',
+          tag: '레이아웃',
+          section: '2. 월별 처리량 추이',
+          selector: 'svg#trend-chart-svg (영역 주석)',
+          exactText: null,
+          ocrText: '완료 건수 / 목표선 (범례 겹침) / 428건',
+          body: '우측 상단 범례 박스가 6월 막대 숫자(428건)와 겹칩니다. 범례를 차트 하단으로 옮겨 주세요.',
+          anchorSelectorForPin: '#trend-chart-svg',
+          pinPos: { rx: 0.78, ry: 0.22 },
+          docType: 'report'
+        }
+      ]
+    };
+
+    const slidesData = [
+      {
+        kicker: 'SLIDE 1 / 3 · 가상 프로젝트 제안서',
+        title: '보던 화면 그대로,<br/>1초 만에 코멘트를 남기다',
+        sub: '별도 뷰어로 전환하지 않고 기존 브라우저 위에서 바로 피드백을 모아 AI 에이전트에 전달하는 로컬 브리지 설계안입니다.',
+        cards: [
+          ['전환 없는 호출', '트레이에 상주하다가 단축키 한 번으로 오버레이가 열립니다.'],
+          ['2단계 정밀도', '기본은 화면 캡처+로컬 OCR, 확장 연결 시 DOM 경로까지 자동 수집합니다.'],
+          ['로컬 우선 보안', '원본 HTML을 수정하지 않으며 절대 경로는 기본 내보내기에서 제외합니다.']
+        ]
+      },
+      {
+        kicker: 'SLIDE 2 / 3 · 반복 검토 워크플로우',
+        title: 'AI가 수정한 뒤에도<br/>틀린 곳을 조용히 가리키지 않는다',
+        sub: '문서가 바뀌어 원래 요소를 확신할 수 없으면 기존 캡처와 함께 재확인을 요청합니다.',
+        cards: [
+          ['4계층 DOM 앵커', '안정 ID, CSS 경로, 주변 텍스트, 섹션 컨텍스트를 함께 저장합니다.'],
+          ['보수적 재매칭', '동일 문구가 여러 섹션에 있어도 임의로 옮기지 않습니다.'],
+          ['즉시 재지정', '재확인 카드에서 클릭 한 번으로 새 위치를 다시 지정합니다.']
+        ]
+      },
+      {
+        kicker: 'SLIDE 3 / 3 · AI 에이전트 전달',
+        title: '복사 한 번으로 시작해<br/>MCP와 세션 재개까지',
+        sub: 'MVP는 어떤 AI에서도 바로 쓰는 Markdown·PNG 묶음에 집중하고, Claude Code와 로컬 MCP로 확장합니다.',
+        cards: [
+          ['범용 복사·묶음', 'review.md, review.json, 문맥 PNG를 한 번에 내보냅니다.'],
+          ['Claude Code 연동', '프로젝트와 세션 ID를 명시적으로 연결해 --resume으로 전달합니다.'],
+          ['로컬 MCP 서버', '에이전트가 미해결 코멘트를 직접 읽고 해결 처리합니다.']
+        ]
+      }
+    ];
+
+    /* =========================================================
+       DOM References
+       ========================================================= */
+    const $ = (id) => document.getElementById(id);
+    const modeCapsule = $('modeCapsule');
+    const modeBadge = $('modeBadge');
+    const modeGuideText = $('modeGuideText');
+    const screenScrim = $('screenScrim');
+    const domHoverBox = $('domHoverBox');
+    const domHoverLabel = $('domHoverLabel');
+    const dragBox = $('dragBox');
+    const dragSizePill = $('dragSizePill');
+    const composerPopover = $('composerPopover');
+    const composerTextarea = $('composerTextarea');
+    const reviewDrawer = $('reviewDrawer');
+    const drawerList = $('drawerList');
+    const pinLayer = $('pinLayer');
+    const toastEl = $('toast');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+    }
+
+    function isHudEl(el) {
+      return !el || !!el.closest('[data-hud-ignore="true"]');
+    }
+
+    function getCurrentFileMeta() {
+      if (state.docType === 'report') {
+        return {
+          fileName: '2026 상반기 가상 운영 보고서.html',
+          relPath: 'fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html',
+          absPath: '/Users/demo/workspace/html-review-bridge/fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html'
+        };
+      }
+      return {
+        fileName: '가상 프로젝트 제안 발표.html',
+        relPath: 'fixtures/슬라이드 샘플/가상 프로젝트 제안 발표.html',
+        absPath: '/Users/demo/workspace/html-review-bridge/fixtures/슬라이드 샘플/가상 프로젝트 제안 발표.html'
+      };
+    }
+
+    /* =========================================================
+       Mode & Theme & Document Switching
+       ========================================================= */
+    function updateModeUI() {
+      const isDom = state.simMode === 'dom';
+      $('simModeDom').classList.toggle('active', isDom);
+      $('simModeScreen').classList.toggle('active', !isDom);
+
+      const ext = $('extIndicator');
+      ext.classList.toggle('off', !isDom);
+      ext.innerHTML = isDom
+        ? '<span class="tray-dot" style="background:var(--cobalt);"></span><span>DOM 부스터 연결됨</span>'
+        : '<span class="tray-dot" style="background:#94A3B8;"></span><span>확장 미설치 (화면 오버레이 기본)</span>';
+
+      const trigger = $('triggerAnnotateBtn');
+      trigger.classList.toggle('dom-active', isDom);
+      trigger.innerHTML = state.annotating
+        ? `주석 종료 <kbd>Esc</kbd>`
+        : `주석 시작 <kbd>⌘⇧A</kbd>`;
+
+      const drawerBadge = $('drawerModeBadge');
+      drawerBadge.className = `mode-badge ${isDom ? 'dom' : 'screen'}`;
+      drawerBadge.textContent = isDom ? 'DOM 연결됨' : '화면 캡처 모드';
+
+      if (state.annotating) {
+        updateCapsule();
+        screenScrim.classList.toggle('active', !isDom && !composerPopover.classList.contains('open'));
+        if (!isDom) domHoverBox.style.display = 'none';
+      }
+    }
+
+    function updateCapsule() {
+      modeCapsule.classList.toggle('visible', state.annotating);
+      if (!state.annotating) return;
+
+      if (state.reanchorCommentId) {
+        modeBadge.className = 'mode-badge passthrough';
+        modeBadge.textContent = '위치 재지정 중';
+        modeGuideText.textContent = '새 위치를 클릭하거나 드래그하세요';
+        return;
+      }
+
+      if (state.simMode === 'dom') {
+        if (state.passthrough) {
+          modeBadge.className = 'mode-badge passthrough';
+          modeBadge.textContent = '페이지 조작 (패스스루)';
+          modeGuideText.textContent = 'Alt/Option 키를 떼면 주석 모드로 돌아갑니다';
+        } else {
+          modeBadge.className = 'mode-badge dom';
+          modeBadge.textContent = 'DOM 정밀 모드';
+          modeGuideText.textContent = '클릭=요소 선택 · 드래그=영역 지정 · Alt 홀드=페이지 조작';
+        }
+      } else {
+        modeBadge.className = 'mode-badge screen';
+        modeBadge.textContent = '화면 캡처 모드 · DOM 없음';
+        modeGuideText.textContent = '영역을 드래그하거나 클릭해 캡처 + 로컬 OCR 코멘트 추가';
+      }
+    }
+
+    function setAnnotating(next) {
+      state.annotating = next;
+      if (!next) {
+        state.reanchorCommentId = null;
+        state.passthrough = false;
+        domHoverBox.style.display = 'none';
+        dragBox.style.display = 'none';
+        screenScrim.classList.remove('active');
+        closeComposer();
+      } else {
+        screenScrim.classList.toggle('active', state.simMode === 'screen');
+      }
+      updateModeUI();
+      updateCapsule();
+    }
+
+    function switchDoc(type) {
+      state.docType = type;
+      $('docReportBtn').classList.toggle('active', type === 'report');
+      $('docSlideBtn').classList.toggle('active', type === 'slide');
+      $('reportFixture').classList.toggle('hidden', type !== 'report');
+      $('slideFixture').classList.toggle('hidden', type !== 'slide');
+      const meta = getCurrentFileMeta();
+      $('addressBar').innerHTML = `<span>file:///.../${meta.relPath}</span>`;
+      $('pillFileName').textContent = meta.fileName;
+      $('drawerDocName').textContent = meta.relPath;
+      renderAll();
+    }
+
+    function renderSlide() {
+      const s = slidesData[state.slideIndex];
+      const frame = $('activeSlideFrame');
+      frame.dataset.slide = String(state.slideIndex + 1);
+      frame.dataset.section = `슬라이드 ${state.slideIndex + 1}`;
+      $('slideKicker').textContent = s.kicker;
+      $('slideTitle').innerHTML = s.title;
+      $('slideSubtitle').textContent = s.sub;
+      $('slidePageNum').textContent = `${state.slideIndex + 1} / ${slidesData.length}`;
+      $('slideCards').innerHTML = s.cards
+        .map(([h, p]) => `<div class="slide-card"><h3>${h}</h3><p>${p}</p></div>`)
+        .join('');
+      renderPins();
+    }
+
+    /* =========================================================
+       Selector / Section Helpers
+       ========================================================= */
+    function inferSection(el) {
+      const sec = el?.closest('[data-section]');
+      return sec ? sec.dataset.section : '문서';
+    }
+
+    function buildSelector(el) {
+      if (!el) return 'area';
+      if (el.id) return `${el.tagName.toLowerCase()}#${el.id}`;
+      const testid = el.getAttribute('data-testid');
+      if (testid) return `${el.tagName.toLowerCase()}[data-testid="${testid}"]`;
+      const cls = Array.from(el.classList).slice(0, 2).join('.');
+      return `${el.tagName.toLowerCase()}${cls ? '.' + cls : ''}`;
+    }
+
+    function extractNearbyTextFromRect(rect) {
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const prev = screenScrim.style.display;
+      screenScrim.style.display = 'none';
+      const el = document.elementFromPoint(cx, cy);
+      screenScrim.style.display = prev;
+      if (!el || isHudEl(el)) return '선택 영역 시각 캡처';
+      const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+      return txt ? txt.slice(0, 56) : '차트 / 그래픽 영역';
+    }
+
+    /* =========================================================
+       Pointer Interaction: Hover, Click (Element), Drag (Area)
+       ========================================================= */
+    document.addEventListener('mousemove', (e) => {
+      if (!state.annotating || composerPopover.classList.contains('open')) return;
+
+      if (state.dragging && state.dragStart) {
+        const dx = e.clientX - state.dragStart.x;
+        const dy = e.clientY - state.dragStart.y;
+        if (Math.hypot(dx, dy) > 6) {
+          domHoverBox.style.display = 'none';
+          const left = Math.min(state.dragStart.x, e.clientX);
+          const top = Math.min(state.dragStart.y, e.clientY);
+          const width = Math.abs(dx);
+          const height = Math.abs(dy);
+          dragBox.style.display = 'block';
+          dragBox.style.left = `${left}px`;
+          dragBox.style.top = `${top}px`;
+          dragBox.style.width = `${width}px`;
+          dragBox.style.height = `${height}px`;
+          dragSizePill.textContent = `${Math.round(width)} × ${Math.round(height)}`;
+        }
+        return;
+      }
+
+      if (state.simMode === 'dom' && !state.passthrough) {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        if (!el || isHudEl(el) || !el.closest('#docStage')) {
+          domHoverBox.style.display = 'none';
+          state.hoveredEl = null;
+          return;
+        }
+        const target = el.closest('svg') || el;
+        state.hoveredEl = target;
+        const r = target.getBoundingClientRect();
+        domHoverBox.style.display = 'block';
+        domHoverBox.style.left = `${r.left}px`;
+        domHoverBox.style.top = `${r.top}px`;
+        domHoverBox.style.width = `${r.width}px`;
+        domHoverBox.style.height = `${r.height}px`;
+        const isChart = target.tagName.toLowerCase() === 'svg' || target.tagName.toLowerCase() === 'canvas';
+        domHoverLabel.textContent = isChart
+          ? `${buildSelector(target)} · 드래그로 영역 지정 권장`
+          : `${buildSelector(target)} · ${inferSection(target)}`;
+      }
+    });
+
+    document.addEventListener('mousedown', (e) => {
+      if (!state.annotating || state.passthrough || composerPopover.classList.contains('open')) return;
+      if (e.button !== 0) return;
+      if (state.simMode === 'dom' && (isHudEl(e.target) || !e.target.closest('#docStage'))) return;
+      if (state.simMode === 'screen' && isHudEl(e.target) && e.target !== screenScrim) return;
+
+      e.preventDefault();
+      state.dragging = true;
+      state.dragStart = { x: e.clientX, y: e.clientY };
+    });
+
+    document.addEventListener('mouseup', (e) => {
+      if (!state.dragging || !state.dragStart) return;
+      state.dragging = false;
+      const start = state.dragStart;
+      state.dragStart = null;
+
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      const dist = Math.hypot(dx, dy);
+      dragBox.style.display = 'none';
+
+      // Handle Re-anchoring flow
+      if (state.reanchorCommentId) {
+        const c = state.comments.find((item) => item.id === state.reanchorCommentId);
+        if (c && state.hoveredEl) {
+          c.status = 'open';
+          c.section = inferSection(state.hoveredEl);
+          c.selector = buildSelector(state.hoveredEl);
+          c.exactText = (state.hoveredEl.innerText || '').trim().slice(0, 60);
+          c.anchorSelectorForPin = null;
+          const stageRect = $('docStage').getBoundingClientRect();
+          const r = state.hoveredEl.getBoundingClientRect();
+          c.pinPos = { absX: r.left - stageRect.left + r.width - 10, absY: r.top - stageRect.top + 10 };
+          showToast(`#${c.number} 위치를 새 요소로 다시 지정했습니다`);
+        }
+        state.reanchorCommentId = null;
+        setAnnotating(false);
+        renderAll();
+        return;
+      }
+
+      const stageRect = $('docStage').getBoundingClientRect();
+
+      if (state.simMode === 'screen' || dist > 6) {
+        const left = dist > 6 ? Math.min(start.x, e.clientX) : e.clientX - 60;
+        const top = dist > 6 ? Math.min(start.y, e.clientY) : e.clientY - 30;
+        const width = dist > 6 ? Math.max(24, Math.abs(dx)) : 120;
+        const height = dist > 6 ? Math.max(24, Math.abs(dy)) : 60;
+        const rect = { left, top, width, height };
+        const ocr = extractNearbyTextFromRect(rect);
+
+        state.pendingTarget = {
+          source: state.simMode,
+          targetType: 'area',
+          section: state.simMode === 'dom' ? inferSection(state.hoveredEl) : '화면 캡처',
+          selector: state.simMode === 'dom' ? `${buildSelector(state.hoveredEl)} (영역)` : '화면 영역 주석',
+          exactText: null,
+          ocrText: state.simMode === 'screen' ? ocr : null,
+          pinPos: { absX: left - stageRect.left + width, absY: top - stageRect.top },
+          anchorRect: rect
+        };
+        openComposer(left + width, top);
+      } else if (state.hoveredEl) {
+        const el = state.hoveredEl;
+        const r = el.getBoundingClientRect();
+        state.pendingTarget = {
+          source: 'dom',
+          targetType: 'element',
+          section: inferSection(el),
+          selector: buildSelector(el),
+          exactText: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+          ocrText: null,
+          pinPos: { absX: r.left - stageRect.left + r.width - 6, absY: r.top - stageRect.top + 6 },
+          anchorRect: r
+        };
+        openComposer(r.right, r.top);
+      }
+    });
+
+    /* =========================================================
+       Composer Popover
+       ========================================================= */
+    function openComposer(anchorX, anchorY) {
+      const t = state.pendingTarget;
+      if (!t) return;
+
+      const badge = $('composerBadge');
+      const isDomEl = t.source === 'dom' && t.targetType === 'element';
+      badge.className = `mode-badge ${isDomEl ? 'dom' : 'screen'}`;
+      badge.textContent = t.source === 'screen' ? '화면 캡처' : (t.targetType === 'element' ? 'DOM 요소' : 'DOM 영역');
+
+      $('composerTargetText').textContent = t.exactText
+        ? `${t.section} · "${t.exactText}"`
+        : `${t.section} · ${t.selector}`;
+
+      const ocrWrap = $('composerOcrHint');
+      if (t.ocrText) {
+        ocrWrap.classList.remove('hidden');
+        $('composerOcrText').textContent = `"${t.ocrText}"`;
+      } else {
+        ocrWrap.classList.add('hidden');
+      }
+
+      const popW = 332;
+      const popH = 240;
+      const left = Math.min(Math.max(16, anchorX + 12), window.innerWidth - popW - 16);
+      const top = Math.min(Math.max(56, anchorY), window.innerHeight - popH - 16);
+
+      composerPopover.style.left = `${left}px`;
+      composerPopover.style.top = `${top}px`;
+      composerPopover.classList.add('open');
+      screenScrim.classList.remove('active');
+      composerTextarea.value = '';
+      setTimeout(() => composerTextarea.focus(), 20);
+    }
+
+    function closeComposer() {
+      composerPopover.classList.remove('open');
+      state.pendingTarget = null;
+      if (state.annotating && state.simMode === 'screen') {
+        screenScrim.classList.add('active');
+      }
+    }
+
+    function saveComment() {
+      const body = composerTextarea.value.trim();
+      if (!body) {
+        composerTextarea.focus();
+        showToast('코멘트 내용을 입력해 주세요');
+        return;
+      }
+      const t = state.pendingTarget;
+      const nextNum = state.comments.reduce((m, c) => Math.max(m, c.number), 0) + 1;
+      state.comments.unshift({
+        id: 'c_' + Date.now(),
+        number: nextNum,
+        source: t.source,
+        targetType: t.targetType,
+        status: 'open',
+        tag: state.selectedTag,
+        section: t.section,
+        selector: t.selector,
+        exactText: t.exactText,
+        ocrText: t.ocrText,
+        body,
+        anchorSelectorForPin: null,
+        pinPos: t.pinPos,
+        docType: state.docType
+      });
+
+      closeComposer();
+      if (state.simMode === 'screen') {
+        setAnnotating(false);
+        showToast(`#${nextNum} 캡처 코멘트 저장 완료 · 브라우저로 복귀했습니다`);
+      } else {
+        showToast(`#${nextNum} DOM 코멘트가 저장되었습니다`);
+      }
+      renderAll();
+    }
+
+    /* =========================================================
+       Render Pins, Floating Pill & Mini Drawer
+       ========================================================= */
+    function renderPins() {
+      pinLayer.innerHTML = '';
+      const stageRect = $('docStage').getBoundingClientRect();
+
+      state.comments
+        .filter((c) => c.docType === state.docType && c.status !== 'reconfirm')
+        .forEach((c) => {
+          let x = null, y = null;
+          if (c.anchorSelectorForPin) {
+            const el = document.querySelector(c.anchorSelectorForPin);
+            if (el) {
+              const r = el.getBoundingClientRect();
+              if (c.pinPos && c.pinPos.rx !== undefined) {
+                x = r.left - stageRect.left + r.width * c.pinPos.rx;
+                y = r.top - stageRect.top + r.height * c.pinPos.ry;
+              } else {
+                x = r.left - stageRect.left + r.width + 6;
+                y = r.top - stageRect.top + 8;
+              }
+            }
+          } else if (c.pinPos && c.pinPos.absX !== undefined) {
+            x = c.pinPos.absX;
+            y = c.pinPos.absY;
+          }
+          if (x === null) return;
+
+          const pin = document.createElement('button');
+          pin.type = 'button';
+          pin.className = `doc-pin ${c.source === 'screen' || c.targetType === 'area' ? 'area' : ''} ${c.status === 'resolved' ? 'resolved' : ''}`;
+          pin.style.left = `${x}px`;
+          pin.style.top = `${y}px`;
+          pin.textContent = c.number;
+          pin.title = `#${c.number} ${c.body}`;
+          pin.onclick = () => {
+            state.drawerOpen = true;
+            reviewDrawer.classList.add('open');
+            $('pillDrawerToggle').textContent = '접기 ▾';
+          };
+          pinLayer.appendChild(pin);
+        });
+    }
+
+    function miniThumbSvg(c) {
+      const color = c.status === 'reconfirm' ? '#D97706' : (c.source === 'screen' ? '#F43F5E' : '#2563EB');
+      return `<svg width="64" height="38" viewBox="0 0 64 38" fill="none">
+        <rect width="64" height="38" fill="#F8FAFC"/>
+        <rect x="6" y="7" width="24" height="4" rx="2" fill="#CBD5E1"/>
+        <rect x="6" y="15" width="46" height="4" rx="2" fill="#E2E8F0"/>
+        <rect x="6" y="23" width="32" height="4" rx="2" fill="#E2E8F0"/>
+        <rect x="18" y="10" width="34" height="19" rx="3" stroke="${color}" stroke-width="2" fill="${color}" fill-opacity="0.14"/>
+      </svg>`;
+    }
+
+    function renderDrawer() {
+      const openCount = state.comments.filter((c) => c.status === 'open').length;
+      const reconfirmCount = state.comments.filter((c) => c.status === 'reconfirm').length;
+      $('pillCount').textContent = openCount + reconfirmCount;
+      const changedBadge = $('pillChangedBadge');
+      changedBadge.classList.toggle('hidden', reconfirmCount === 0);
+      changedBadge.textContent = `재확인 ${reconfirmCount}`;
+
+      const filtered = state.comments.filter((c) => {
+        if (state.filter === 'all') return true;
+        return c.status === state.filter;
+      });
+
+      if (!filtered.length) {
+        drawerList.innerHTML = `<div style="text-align:center; padding:32px 12px; color:var(--hud-text-3); font-size:12.5px;">해당 상태의 코멘트가 없습니다.<br/>단축키 ⌘⇧A로 새 코멘트를 추가해 보세요.</div>`;
+        return;
+      }
+
+      drawerList.innerHTML = filtered.map((c) => {
+        const statusLabel = c.status === 'open' ? '열림' : (c.status === 'reconfirm' ? '재확인 필요' : '해결됨');
+        const statusCls = c.status === 'open' ? 'status-open' : (c.status === 'reconfirm' ? 'status-reconfirm' : 'status-resolved');
+        const numCls = c.status === 'reconfirm' ? 'reconfirm' : (c.source === 'screen' ? 'screen' : '');
+        const subHint = c.source === 'screen'
+          ? `로컬 OCR: "${c.ocrText || '시각 캡처'}"`
+          : (c.exactText ? `텍스트: "${c.exactText}"` : c.selector);
+
+        return `
+          <div class="comment-card ${c.status === 'reconfirm' ? 'reconfirm' : ''}">
+            <div class="card-head">
+              <div class="card-meta-left">
+                <span class="num-badge ${numCls}">${c.number}</span>
+                <strong style="font-size:12px;">${c.section}</strong>
+                <span style="color:var(--hud-text-3);">${c.tag}</span>
+              </div>
+              <span class="status-tag ${statusCls}">${statusLabel}</span>
+            </div>
+            <p class="card-body">${c.body}</p>
+            <div class="card-thumb-row">
+              <div class="mini-shot">${miniThumbSvg(c)}</div>
+              <div class="card-anchor-info">
+                <div style="font-weight:500;">${c.source === 'dom' ? 'DOM 정밀 앵커' : '화면 캡처'}</div>
+                <div class="card-anchor-code">${subHint}</div>
+              </div>
+            </div>
+            <div class="card-actions">
+              ${c.status === 'reconfirm'
+                ? `<button class="mini-action warn" onclick="startReanchor('${c.id}')">위치 재지정</button>`
+                : ''}
+              <button class="mini-action" onclick="copySingleComment('${c.id}')">복사</button>
+              <button class="mini-action" onclick="toggleResolve('${c.id}')">${c.status === 'resolved' ? '다시 열기' : '해결 ✓'}</button>
+              <button class="mini-action" onclick="deleteComment('${c.id}')">삭제</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAll() {
+      renderPins();
+      renderDrawer();
+    }
+
+    /* =========================================================
+       Export Generation (Markdown & JSON with Path Sanitizer)
+       ========================================================= */
+    function generateMarkdown(excludeAbs) {
+      const meta = getCurrentFileMeta();
+      const active = state.comments.filter((c) => c.status !== 'resolved');
+      const lines = [
+        `# HTML 검토 요청: ${meta.fileName}`,
+        '',
+        `- **경로:** \`${excludeAbs ? meta.relPath : meta.absPath}\``,
+        `- **문서 지문 (SHA-256):** \`a3f9c21e88b4\``,
+        `- **포함 코멘트:** ${active.length}건`,
+        '',
+        '> 아래 각 코멘트의 위치 정보와 첨부 캡처를 참고해 원본 HTML을 수정해 주세요.',
+        '> 위치가 모호하거나 여러 후보가 보이면 임의로 바꾸지 말고 먼저 확인해 주세요.',
+        ''
+      ];
+
+      active.forEach((c) => {
+        lines.push('---', '');
+        const kind = c.source === 'dom'
+          ? (c.targetType === 'element' ? 'DOM 요소' : 'DOM 영역')
+          : '화면 캡처';
+        lines.push(`## #${c.number} [${kind} · ${c.tag}] ${c.section}`);
+        lines.push(`- **코멘트:** ${c.body}`);
+        if (c.source === 'dom') {
+          lines.push(`- **CSS 경로:** \`${c.selector}\``);
+          if (c.exactText) lines.push(`- **대상 텍스트:** "${c.exactText}"`);
+        } else {
+          lines.push(`- **영역 인식 텍스트 (로컬 OCR):** \`${c.ocrText || '없음'}\``);
+        }
+        lines.push(`- **캡처:** \`images/comment-0${c.number}.png\``, '');
+      });
+      return lines.join('\n');
+    }
+
+    function generateJson(excludeAbs) {
+      const meta = getCurrentFileMeta();
+      const active = state.comments.filter((c) => c.status !== 'resolved');
+      return JSON.stringify({
+        schemaVersion: '1.0.0',
+        privacy: { absolutePathsExcluded: excludeAbs },
+        document: {
+          fileName: meta.fileName,
+          path: excludeAbs ? meta.relPath : meta.absPath,
+          contentHash: 'a3f9c21e88b4'
+        },
+        comments: active.map((c) => ({
+          number: c.number,
+          captureSource: c.source === 'dom' ? 'dom_booster' : 'screen_overlay',
+          targetType: c.targetType,
+          status: c.status,
+          tag: c.tag,
+          section: c.section,
+          body: c.body,
+          selector: c.source === 'dom' ? c.selector : null,
+          ocrText: c.source === 'screen' ? c.ocrText : null,
+          capture: `images/comment-0${c.number}.png`
+        }))
+      }, null, 2);
+    }
+
+    function updateExportPreview() {
+      const excludeAbs = $('excludeAbsPathCheck').checked;
+      const activeCount = state.comments.filter((c) => c.status !== 'resolved').length;
+      $('exportPreviewCode').textContent = state.exportTab === 'md'
+        ? generateMarkdown(excludeAbs)
+        : generateJson(excludeAbs);
+      $('exportBundleSummary').textContent = `포함 파일: review.md, review.json, PNG 캡처 ${activeCount}장`;
+    }
+
+    /* =========================================================
+       Actions Exposed to Inline Handlers
+       ========================================================= */
+    window.startReanchor = (id) => {
+      state.simMode = 'dom';
+      state.reanchorCommentId = id;
+      state.drawerOpen = false;
+      reviewDrawer.classList.remove('open');
+      $('pillDrawerToggle').textContent = '열기 ▴';
+      setAnnotating(true);
+      showToast('새로 지정할 요소를 문서에서 클릭해 주세요');
+    };
+
+    window.copySingleComment = (id) => {
+      const c = state.comments.find((item) => item.id === id);
+      if (!c) return;
+      const txt = `[HTML 코멘트 #${c.number}] ${c.section} | ${c.selector}\n- 요청: ${c.body}`;
+      navigator.clipboard?.writeText(txt).catch(() => {});
+      showToast(`#${c.number} 코멘트를 클립보드에 복사했습니다`);
+    };
+
+    window.toggleResolve = (id) => {
+      const c = state.comments.find((item) => item.id === id);
+      if (!c) return;
+      c.status = c.status === 'resolved' ? 'open' : 'resolved';
+      renderAll();
+    };
+
+    window.deleteComment = (id) => {
+      state.comments = state.comments.filter((item) => item.id !== id);
+      renderAll();
+      showToast('코멘트를 삭제했습니다');
+    };
+
+    /* =========================================================
+       Event Bindings
+       ========================================================= */
+    $('simModeDom').onclick = () => { state.simMode = 'dom'; updateModeUI(); showToast('DOM 부스트 모드 (Chrome/Edge 확장 연결 상태)'); };
+    $('simModeScreen').onclick = () => { state.simMode = 'screen'; updateModeUI(); showToast('화면 오버레이 모드 (확장 없이 동작)'); };
+    $('docReportBtn').onclick = () => switchDoc('report');
+    $('docSlideBtn').onclick = () => switchDoc('slide');
+
+    $('themeToggleBtn').onclick = () => {
+      const html = document.documentElement;
+      const next = html.getAttribute('data-hud-theme') === 'light' ? 'dark' : 'light';
+      html.setAttribute('data-hud-theme', next);
+      $('themeToggleBtn').textContent = next === 'dark' ? '라이트 글래스' : '다크 글래스';
+    };
+
+    $('triggerAnnotateBtn').onclick = () => setAnnotating(!state.annotating);
+
+    $('mutateDocBtn').onclick = () => {
+      if (state.docType !== 'report') switchDoc('report');
+      const valEl = $('mutable-kpi-value');
+      state.docMutated = !state.docMutated;
+      valEl.textContent = state.docMutated ? '12.1분 (개편)' : '18.4분';
+      const c1 = state.comments.find((c) => c.id === 'c1');
+      if (c1) {
+        c1.status = 'reconfirm';
+        $('drawerDocStatus').textContent = '변경 감지 ↻';
+        $('drawerDocStatus').style.color = 'var(--amber)';
+        state.drawerOpen = true;
+        reviewDrawer.classList.add('open');
+        $('pillDrawerToggle').textContent = '접기 ▾';
+        renderAll();
+        showToast('문서 변경 감지: #1 요소를 확신할 수 없어 재확인으로 전환했습니다');
+      }
+    };
+
+    $('prevSlideBtn').onclick = () => { state.slideIndex = (state.slideIndex + slidesData.length - 1) % slidesData.length; renderSlide(); };
+    $('nextSlideBtn').onclick = () => { state.slideIndex = (state.slideIndex + 1) % slidesData.length; renderSlide(); };
+
+    document.querySelectorAll('.doc-tab').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('.doc-tab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        showToast(`차트 필터 전환: ${btn.textContent}`);
+      };
+    });
+
+    $('composerTags').querySelectorAll('.tag-chip').forEach((btn) => {
+      btn.onclick = () => {
+        $('composerTags').querySelectorAll('.tag-chip').forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        state.selectedTag = btn.dataset.tag;
+      };
+    });
+
+    $('composerCancelBtn').onclick = closeComposer;
+    $('composerSaveBtn').onclick = saveComment;
+    $('composerCopySingleBtn').onclick = () => {
+      const t = state.pendingTarget;
+      if (!t) return;
+      const txt = `[HTML 요소 참조] ${t.section} · ${t.selector}${t.exactText ? ` ("${t.exactText}")` : ''}`;
+      navigator.clipboard?.writeText(txt).catch(() => {});
+      showToast('선택한 요소 정보를 클립보드에 즉시 복사했습니다');
+      closeComposer();
+    };
+
+    function toggleDrawer() {
+      state.drawerOpen = !state.drawerOpen;
+      reviewDrawer.classList.toggle('open', state.drawerOpen);
+      $('pillDrawerToggle').textContent = state.drawerOpen ? '접기 ▾' : '열기 ▴';
+    }
+    $('pillDrawerToggle').onclick = toggleDrawer;
+    $('pillFileName').onclick = toggleDrawer;
+    $('closeDrawerBtn').onclick = toggleDrawer;
+
+    $('drawerFilters').querySelectorAll('.filter-pill').forEach((btn) => {
+      btn.onclick = () => {
+        $('drawerFilters').querySelectorAll('.filter-pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.filter = btn.dataset.filter;
+        renderDrawer();
+      };
+    });
+
+    function copyAllMarkdown() {
+      const md = generateMarkdown(true);
+      navigator.clipboard?.writeText(md).catch(() => {});
+      showToast('전체 코멘트 Markdown을 클립보드에 복사했습니다 (절대 경로 제외)');
+    }
+    $('pillCopyBtn').onclick = copyAllMarkdown;
+    $('drawerCopyAllBtn').onclick = copyAllMarkdown;
+
+    $('drawerExportBtn').onclick = () => {
+      updateExportPreview();
+      $('exportModal').classList.add('open');
+    };
+    $('closeExportModalBtn').onclick = () => $('exportModal').classList.remove('open');
+    $('excludeAbsPathCheck').onchange = updateExportPreview;
+    $('tabPreviewMd').onclick = () => { state.exportTab = 'md'; $('tabPreviewMd').classList.add('active'); $('tabPreviewJson').classList.remove('active'); updateExportPreview(); };
+    $('tabPreviewJson').onclick = () => { state.exportTab = 'json'; $('tabPreviewJson').classList.add('active'); $('tabPreviewMd').classList.remove('active'); updateExportPreview(); };
+    $('modalCopyMdBtn').onclick = () => { copyAllMarkdown(); $('exportModal').classList.remove('open'); };
+    $('modalDownloadMdBtn').onclick = () => { showToast('review.md + review.json + PNG 묶음을 폴더에 저장했습니다 (시뮬레이션)'); $('exportModal').classList.remove('open'); };
+    $('modalZipBtn').onclick = () => { showToast('review-bundle.zip 내보내기 완료 · 트레이로 복귀합니다'); $('exportModal').classList.remove('open'); state.drawerOpen = false; reviewDrawer.classList.remove('open'); $('pillDrawerToggle').textContent = '열기 ▴'; };
+
+    $('openOnboardBtn').onclick = () => $('onboardModal').classList.add('open');
+    $('closeOnboardBtn').onclick = () => $('onboardModal').classList.remove('open');
+    $('finishOnboardBtn').onclick = () => { $('onboardModal').classList.remove('open'); showToast('메뉴 막대에 상주했습니다 · ⌘⇧A로 언제든 호출하세요'); };
+
+    /* Global Keyboard Shortcuts (⌘/Ctrl+Shift+A, Alt Passthrough, Slide Arrows, Esc) */
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setAnnotating(!state.annotating);
+        return;
+      }
+      if (e.key === 'Alt' && state.annotating && state.simMode === 'dom' && !composerPopover.classList.contains('open')) {
+        state.passthrough = true;
+        domHoverBox.style.display = 'none';
+        updateCapsule();
+      }
+      if (e.key === 'Escape') {
+        if ($('exportModal').classList.contains('open')) { $('exportModal').classList.remove('open'); return; }
+        if ($('onboardModal').classList.contains('open')) { $('onboardModal').classList.remove('open'); return; }
+        if (composerPopover.classList.contains('open')) { closeComposer(); return; }
+        if (state.annotating) { setAnnotating(false); return; }
+        if (state.drawerOpen) { toggleDrawer(); return; }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && composerPopover.classList.contains('open')) {
+        e.preventDefault();
+        saveComment();
+        return;
+      }
+      if (!composerPopover.classList.contains('open') && state.docType === 'slide') {
+        if (e.key === 'ArrowRight') { state.slideIndex = (state.slideIndex + 1) % slidesData.length; renderSlide(); }
+        if (e.key === 'ArrowLeft') { state.slideIndex = (state.slideIndex + slidesData.length - 1) % slidesData.length; renderSlide(); }
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'Alt' && state.passthrough) {
+        state.passthrough = false;
+        updateCapsule();
+      }
+    });
+
+    window.addEventListener('resize', renderPins);
+
+    // Initial render
+    renderAll();
+  </script>
+</body>
+</html>

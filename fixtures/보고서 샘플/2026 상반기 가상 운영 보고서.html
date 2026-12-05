@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2026 상반기 가상 운영 보고서</title>
+  <link rel="stylesheet" href="./assets/report.css" />
+</head>
+<body>
+  <article class="report">
+    <img class="banner" src="./assets/sample-banner.svg" alt="가상 운영 리포트 배너" />
+
+    <header>
+      <div>
+        <h1 id="report-title">2026 상반기 가상 운영 보고서</h1>
+        <p class="meta">가상 프로덕트 본부 · 작성 기준 2026년 6월 · 테스트 전용 가짜 데이터</p>
+      </div>
+      <span class="meta">문서 버전 v1.0</span>
+    </header>
+
+    <section id="section-summary" data-section="1. 핵심 운영 지표">
+      <h2>1. 핵심 운영 지표</h2>
+      <div class="kpi-grid">
+        <div class="kpi-card" data-testid="kpi-active-teams">
+          <p class="kpi-label">활성 프로젝트 팀</p>
+          <p class="kpi-value">142명</p>
+          <p class="kpi-delta">전년 대비 +12%</p>
+          <a class="kpi-link" href="#section-teams">세부 보기</a>
+        </div>
+        <div class="kpi-card" data-testid="kpi-review-time">
+          <p class="kpi-label">평균 검토 소요 시간</p>
+          <p class="kpi-value">18.4분</p>
+          <p class="kpi-delta">전년 대비 +12%</p>
+          <a class="kpi-link" href="#section-charts">세부 보기</a>
+        </div>
+        <div class="kpi-card" data-testid="kpi-resolve-rate">
+          <p class="kpi-label">1차 수정 반영률</p>
+          <p class="kpi-value">91.5%</p>
+          <p class="kpi-delta">전월 대비 +4.2%p</p>
+          <a class="kpi-link" href="#section-teams">세부 보기</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="section-charts" data-section="2. 월별 처리량 및 채널 분포">
+      <h2>2. 월별 처리량 및 채널 분포</h2>
+      <div class="charts-row">
+        <div class="chart-card">
+          <h3>월별 문서 검토 건수 (Canvas 차트)</h3>
+          <canvas id="monthly-bar-chart" width="480" height="210" style="width:100%; height:210px; display:block;"></canvas>
+        </div>
+        <div class="chart-card">
+          <h3>문서 유형 비중 (SVG 도넛)</h3>
+          <svg id="type-donut-chart" viewBox="0 0 220 210" width="100%" height="210">
+            <circle cx="110" cy="95" r="62" fill="none" stroke="#e2e8f0" stroke-width="22" />
+            <circle cx="110" cy="95" r="62" fill="none" stroke="#2563eb" stroke-width="22" stroke-dasharray="235 390" transform="rotate(-90 110 95)" />
+            <circle cx="110" cy="95" r="62" fill="none" stroke="#f43f5e" stroke-width="22" stroke-dasharray="115 390" stroke-dashoffset="-235" transform="rotate(-90 110 95)" />
+            <text x="110" y="92" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">60%</text>
+            <text x="110" y="110" text-anchor="middle" font-size="11" fill="#64748b">보고서형</text>
+            <text x="40" y="190" font-size="11.5" fill="#334155">보고서 60% · 슬라이드 30% · 기타 10%</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <section id="section-teams" data-section="3. 가상 팀별 세부 현황">
+      <h2>3. 가상 팀별 세부 현황</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>가상 팀명</th>
+            <th>완료 건수</th>
+            <th>증감률</th>
+            <th>링크</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-testid="team-row-design">
+            <td>디자인 시스템 셀</td>
+            <td>64건</td>
+            <td>전년 대비 +12%</td>
+            <td><a class="kpi-link" href="#section-summary">세부 보기</a></td>
+          </tr>
+          <tr data-testid="team-row-data">
+            <td>데이터 플랫폼 셀</td>
+            <td>51건</td>
+            <td>전년 대비 +18%</td>
+            <td><a class="kpi-link" href="#section-charts">세부 보기</a></td>
+          </tr>
+          <tr data-testid="team-row-doc">
+            <td>문서 자동화 셀</td>
+            <td>39건</td>
+            <td>전년 대비 +9%</td>
+            <td><a class="kpi-link" href="#section-summary">세부 보기</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </article>
+
+  <script>
+    const canvas = document.getElementById('monthly-bar-chart');
+    if (canvas && canvas.getContext) {
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const values = [140, 178, 215, 248, 290, 342];
+      const labels = ['1월', '2월', '3월', '4월', '5월', '6월'];
+      values.forEach((v, i) => {
+        const x = 44 + i * 70;
+        const h = Math.round((v / 380) * 145);
+        const y = 175 - h;
+        ctx.fillStyle = i >= 4 ? '#2563eb' : '#60a5fa';
+        ctx.fillRect(x, y, 38, h);
+        ctx.fillStyle = '#475569';
+        ctx.font = '12px sans-serif';
+        ctx.fillText(labels[i], x + 8, 195);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(String(v), x + 6, y - 6);
+      });
+
+      // Intentional overlapping legend box for area-comment review test
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.fillRect(305, 16, 155, 28);
+      ctx.strokeRect(305, 16, 155, 28);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillRect(316, 25, 10, 10);
+      ctx.fillStyle = '#334155';
+      ctx.font = '11.5px sans-serif';
+      ctx.fillText('목표 기준선 (범례 겹침)', 332, 34);
+    }
+  </script>
+</body>
+</html>

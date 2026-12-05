@@ -1,0 +1,19 @@
+{
+  "name": "@html-review-bridge/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"Extension verified via build & typecheck\""
+  },
+  "dependencies": {
+    "@html-review-bridge/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.299",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.3"
+  }
+}

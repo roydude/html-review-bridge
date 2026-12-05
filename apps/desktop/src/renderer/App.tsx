@@ -1,0 +1,510 @@
+import React, { useEffect, useState } from 'react';
+import type { CommentTag, ExportBundle, Rect } from '@html-review-bridge/core';
+import type { DesktopState, SnapshotPayload } from './global.d.js';
+
+const TAGS: Array<{ value: CommentTag; label: string }> = [
+  { value: 'copy', label: '문구' },
+  { value: 'layout', label: '레이아웃' },
+  { value: 'data', label: '데이터' },
+  { value: 'question', label: '질문' }
+];
+
+function OverlayView() {
+  const [snapshot, setSnapshot] = useState<SnapshotPayload | null>(null);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+  const [selection, setSelection] = useState<Rect | null>(null);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [body, setBody] = useState('');
+  const [tag, setTag] = useState<CommentTag>('layout');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    void window.hrb.getSnapshot().then(setSnapshot);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (composerOpen) {
+          setComposerOpen(false);
+          setSelection(null);
+        } else {
+          void window.hrb.closeOverlay();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [composerOpen]);
+
+  const handleSave = async (continueAnnotating: boolean) => {
+    if (!selection || !body.trim() || saving) return;
+    setSaving(true);
+    await window.hrb.saveScreenComment({
+      selectionRect: selection,
+      body: body.trim(),
+      tag,
+      continueAnnotating
+    });
+    setSaving(false);
+    setBody('');
+    setSelection(null);
+    setComposerOpen(false);
+  };
+
+  return (
+    <div
+      className="overlay-root"
+      onMouseDown={(e) => {
+        if (composerOpen || e.button !== 0) return;
+        setDragStart({ x: e.clientX, y: e.clientY });
+        setSelection({ x: e.clientX, y: e.clientY, width: 0, height: 0 });
+      }}
+      onMouseMove={(e) => {
+        if (!dragStart || composerOpen) return;
+        const x = Math.min(dragStart.x, e.clientX);
+        const y = Math.min(dragStart.y, e.clientY);
+        const width = Math.abs(e.clientX - dragStart.x);
+        const height = Math.abs(e.clientY - dragStart.y);
+        setSelection({ x, y, width, height });
+      }}
+      onMouseUp={(e) => {
+        if (!dragStart || composerOpen) return;
+        const dx = Math.abs(e.clientX - dragStart.x);
+        const dy = Math.abs(e.clientY - dragStart.y);
+        const finalRect: Rect =
+          Math.hypot(dx, dy) > 6
+            ? {
+                x: Math.min(dragStart.x, e.clientX),
+                y: Math.min(dragStart.y, e.clientY),
+                width: Math.max(16, dx),
+                height: Math.max(16, dy)
+              }
+            : { x: Math.max(0, e.clientX - 60), y: Math.max(0, e.clientY - 30), width: 120, height: 60 };
+        setDragStart(null);
+        setSelection(finalRect);
+        setComposerOpen(true);
+      }}
+    >
+      {snapshot && <img className="overlay-bg" src={snapshot.dataUrl} alt="화면 스냅샷" draggable={false} />}
+
+      <div className="overlay-capsule glass-surface">
+        <span className="badge badge-coral">화면 캡처 모드 · DOM 없음</span>
+        <span>영역을 드래그하거나 클릭해 코멘트를 남기세요 (Esc 종료)</span>
+      </div>
+
+      {selection && (
+        <div
+          className="selection-rect"
+          style={{ left: selection.x, top: selection.y, width: selection.width, height: selection.height }}
+        >
+          <span className="selection-size">
+            {Math.round(selection.width)} x {Math.round(selection.height)}
+          </span>
+        </div>
+      )}
+
+      {composerOpen && selection && (
+        <div
+          className="composer-card glass-surface"
+          style={{
+            left: Math.min(Math.max(16, selection.x + selection.width + 12), window.innerWidth - 356),
+            top: Math.min(Math.max(60, selection.y), window.innerHeight - 230)
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 11.5 }}>
+            <span className="badge badge-coral">영역 주석</span>
+            <span style={{ color: 'var(--hud-text-3)' }}>저장 시 로컬 OCR 자동 추출</span>
+          </div>
+          <textarea
+            autoFocus
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="수정할 내용을 입력해 주세요..."
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void handleSave(false);
+              } else if (e.shiftKey && e.key === 'Enter') {
+                e.preventDefault();
+                void handleSave(true);
+              }
+            }}
+          />
+          <div style={{ display: 'flex', gap: 5, margin: '8px 0 10px' }}>
+            {TAGS.map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                className={`btn ${tag === t.value ? 'btn-cobalt' : ''}`}
+                style={{ padding: '3px 8px', fontSize: 11 }}
+                onClick={() => setTag(t.value)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+            <button type="button" className="btn" onClick={() => { setComposerOpen(false); setSelection(null); }}>
+              취소
+            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="btn" disabled={saving} onClick={() => void handleSave(true)}>
+                저장 후 계속
+              </button>
+              <button type="button" className="btn btn-coral" disabled={saving} onClick={() => void handleSave(false)}>
+                {saving ? '저장 중...' : '저장'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FloatingHub() {
+  const [state, setState] = useState<DesktopState | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [filter, setFilter] = useState<'all' | 'open' | 'needs_reconfirm' | 'resolved'>('all');
+  const [exportPreview, setExportPreview] = useState<ExportBundle | null>(null);
+  const [excludeAbs, setExcludeAbs] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const reload = async () => {
+    const next = await window.hrb.getState();
+    setState(next);
+    setExcludeAbs(next.settings.excludeAbsolutePaths);
+    document.documentElement.setAttribute('data-hud-theme', next.settings.theme);
+  };
+
+  useEffect(() => {
+    void reload();
+    return window.hrb.onStateUpdated(() => void reload());
+  }, []);
+
+  const flash = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 2200);
+  };
+
+  const comments = state?.comments ?? [];
+  const filtered = comments.filter((c) => (filter === 'all' ? true : c.status === filter));
+  const activeCount = comments.filter((c) => c.status === 'open' || c.status === 'needs_reconfirm').length;
+
+  return (
+    <div className="hub-root">
+      {notice && (
+        <div className="glass-surface" style={{ padding: '6px 12px', borderRadius: 999, fontSize: 12 }}>
+          {notice}
+        </div>
+      )}
+
+      {drawerOpen && (
+        <section className="drawer-shell glass-surface">
+          <div className="drawer-head">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 13.5 }}>검토 코멘트</strong>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span className={`badge ${state?.extensionConnected ? 'badge-cobalt' : 'badge-coral'}`}>
+                  {state?.extensionConnected ? 'DOM 부스터 연결됨' : '화면 캡처 모드'}
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '3px 8px', fontSize: 11 }}
+                  onClick={async () => {
+                    const nextTheme = state?.settings.theme === 'dark' ? 'light' : 'dark';
+                    await window.hrb.updateSettings({ theme: nextTheme });
+                    await reload();
+                  }}
+                >
+                  {state?.settings.theme === 'dark' ? '라이트' : '다크'}
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 9px',
+                borderRadius: 9,
+                background: 'var(--hud-chip-bg)',
+                fontSize: 11.5
+              }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {state?.activeSession?.relativePath || state?.activeSession?.title || '연결된 HTML 파일 없음'}
+              </span>
+              <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => void window.hrb.pickLocalFile()}>
+                파일 연결
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 5 }}>
+              {(['all', 'open', 'needs_reconfirm', 'resolved'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={`btn ${filter === f ? 'btn-cobalt' : ''}`}
+                  style={{ padding: '3px 9px', fontSize: 11 }}
+                  onClick={() => setFilter(f)}
+                >
+                  {f === 'all' ? '전체' : f === 'open' ? '열림' : f === 'needs_reconfirm' ? '재확인' : '해결'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {exportPreview ? (
+            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={excludeAbs}
+                  onChange={async (e) => {
+                    const checked = e.target.checked;
+                    setExcludeAbs(checked);
+                    const next = await window.hrb.previewExport({ excludeAbsolutePaths: checked });
+                    setExportPreview(next);
+                  }}
+                />
+                절대 경로 제외 (파일명·상대 경로만 포함)
+              </label>
+              <pre className="preview-pre">{exportPreview.reviewMd}</pre>
+              <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
+                <button type="button" className="btn" onClick={() => setExportPreview(null)}>
+                  뒤로
+                </button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={async () => {
+                      const res = await window.hrb.exportFolder({ excludeAbsolutePaths: excludeAbs });
+                      if (res) {
+                        await window.hrb.copyText(res.outputDir);
+                        flash('폴더 저장 및 경로 복사 완료');
+                        setExportPreview(null);
+                      }
+                    }}
+                  >
+                    폴더 저장
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-coral"
+                    onClick={async () => {
+                      const res = await window.hrb.exportZip({ excludeAbsolutePaths: excludeAbs });
+                      if (res) {
+                        flash('ZIP 묶음 저장 완료');
+                        setExportPreview(null);
+                      }
+                    }}
+                  >
+                    ZIP 내보내기
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="drawer-list">
+                {filtered.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--hud-text-3)', fontSize: 12 }}>
+                    코멘트가 없습니다. 단축키({state?.settings.shortcut})로 주석을 시작하세요.
+                  </div>
+                ) : (
+                  filtered.map((c) => (
+                    <div key={c.id} className={`comment-card ${c.status === 'needs_reconfirm' ? 'reconfirm' : ''}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5, fontSize: 11.5 }}>
+                        <strong>
+                          #{c.number} · {c.sectionContext?.title || (c.captureSource === 'screen_overlay' ? '화면 캡처' : '문서')}
+                        </strong>
+                        <span
+                          className={`badge ${
+                            c.status === 'needs_reconfirm'
+                              ? 'badge-amber'
+                              : c.status === 'resolved'
+                              ? 'badge-emerald'
+                              : 'badge-cobalt'
+                          }`}
+                        >
+                          {c.status === 'needs_reconfirm' ? '재확인 필요' : c.status === 'resolved' ? '해결됨' : '열림'}
+                        </span>
+                      </div>
+                      <p style={{ margin: '0 0 7px', fontSize: 12.5, lineHeight: 1.45 }}>{c.body}</p>
+                      {c.screenContext?.ocr?.text && (
+                        <div style={{ fontSize: 11, color: 'var(--hud-text-2)', marginBottom: 7 }}>
+                          로컬 OCR: {c.screenContext.ocr.text}
+                        </div>
+                      )}
+                      <div style={{ display: 'flex', gap: 5 }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '2px 8px', fontSize: 11 }}
+                          onClick={async () => {
+                            await window.hrb.copySingleComment(c.id);
+                            flash(`#${c.number} 복사 완료`);
+                          }}
+                        >
+                          복사
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '2px 8px', fontSize: 11 }}
+                          onClick={() =>
+                            void window.hrb.updateStatus(c.id, c.status === 'resolved' ? 'open' : 'resolved')
+                          }
+                        >
+                          {c.status === 'resolved' ? '다시 열기' : '해결'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '2px 8px', fontSize: 11 }}
+                          onClick={() => void window.hrb.deleteComment(c.id)}
+                        >
+                          삭제
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div style={{ padding: '10px 12px', borderTop: '1px solid var(--hud-divider)', display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ flex: 1, borderRadius: 10 }}
+                  onClick={async () => {
+                    await window.hrb.copyAllMarkdown({ excludeAbsolutePaths: excludeAbs });
+                    flash('전체 Markdown 복사 완료');
+                  }}
+                >
+                  전체 복사
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-coral"
+                  style={{ flex: 1, borderRadius: 10 }}
+                  onClick={async () => {
+                    const preview = await window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs });
+                    setExportPreview(preview);
+                  }}
+                >
+                  검토 묶음 내보내기
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      <div className="pill-bar glass-surface">
+        <span className="pill-count">{activeCount}</span>
+        <span style={{ fontSize: 12.5, fontWeight: 550, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {state?.activeSession?.fileName || 'HTML Review Bridge'}
+        </span>
+        <button type="button" className="btn" onClick={() => void window.hrb.triggerAnnotate()}>
+          주석
+        </button>
+        <button type="button" className="btn btn-coral" onClick={() => setDrawerOpen((v) => !v)}>
+          {drawerOpen ? '접기' : '열기'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function OnboardingView() {
+  const [state, setState] = useState<DesktopState | null>(null);
+  const [shortcut, setShortcut] = useState('CommandOrControl+Shift+A');
+
+  useEffect(() => {
+    void window.hrb.getState().then((s) => {
+      setState(s);
+      setShortcut(s.settings.shortcut);
+      document.documentElement.setAttribute('data-hud-theme', s.settings.theme);
+    });
+  }, []);
+
+  return (
+    <div className="onboard-root">
+      <div>
+        <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>HTML Review Bridge 시작하기</h2>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--hud-text-2)', lineHeight: 1.55 }}>
+          HTML 기본 실행 앱을 바꿀 필요가 없습니다. 평소 쓰던 브라우저에서 문서를 보다가 단축키로 바로 코멘트를 남기세요.
+        </p>
+      </div>
+
+      <div className="onboard-card">
+        <div>
+          <strong style={{ fontSize: 13 }}>1. 주석 호출 단축키</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
+            상태: {state?.shortcutRegistered ? '등록됨' : '등록 실패 — 다른 조합을 지정하세요'}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input
+            value={shortcut}
+            onChange={(e) => setShortcut(e.target.value)}
+            style={{ width: 170, padding: '5px 8px', borderRadius: 8, border: '1px solid var(--hud-border)' }}
+          />
+          <button
+            type="button"
+            className="btn btn-cobalt"
+            onClick={async () => {
+              const res = await window.hrb.updateSettings({ shortcut });
+              setState((prev) => (prev ? { ...prev, settings: res.settings, shortcutRegistered: res.shortcutRegistered } : prev));
+            }}
+          >
+            적용
+          </button>
+        </div>
+      </div>
+
+      <div className="onboard-card">
+        <div>
+          <strong style={{ fontSize: 13 }}>2. 화면 캡처 권한 (macOS 최초 1회)</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
+            현재 상태: {state?.screenPermission ?? '확인 중'}
+          </p>
+        </div>
+        <button type="button" className="btn" onClick={() => void window.hrb.openScreenPermissionSettings()}>
+          시스템 설정 열기
+        </button>
+      </div>
+
+      <div className="onboard-card">
+        <div>
+          <strong style={{ fontSize: 13 }}>3. [선택] Chrome/Edge DOM 부스터</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
+            확장 없이도 바로 사용할 수 있습니다. DOM 정밀 선택이 필요하면 확장을 추가하고 파일 URL 액세스 허용을 켜세요.
+          </p>
+        </div>
+        <span className={`badge ${state?.extensionConnected ? 'badge-emerald' : 'badge-cobalt'}`}>
+          {state?.extensionConnected ? '연결됨' : '선택 사항'}
+        </span>
+      </div>
+
+      <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ fontSize: 11.5, color: 'var(--hud-text-3)' }}>닫으면 메뉴 막대/트레이에 조용히 상주합니다</span>
+        <button type="button" className="btn btn-coral" onClick={() => void window.hrb.hideOnboarding()}>
+          트레이로 숨기기
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const hash = window.location.hash;
+  if (hash === '#overlay') return <OverlayView />;
+  if (hash === '#onboarding') return <OnboardingView />;
+  return <FloatingHub />;
+}

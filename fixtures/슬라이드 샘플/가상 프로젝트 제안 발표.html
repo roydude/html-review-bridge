@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>가상 프로젝트 제안 발표</title>
+  <link rel="stylesheet" href="./assets/slides.css" />
+</head>
+<body>
+  <main class="deck">
+    <section class="slide present" id="slide-1" data-slide="1" data-section="슬라이드 1 · 개요">
+      <div>
+        <p class="kicker">SLIDE 1 / 5 · 가상 프로젝트 제안서</p>
+        <h1>보던 브라우저 그대로,<br />단축키 한 번으로 HTML 검토</h1>
+        <p class="lead">전용 뷰어로 전환하지 않고 기존 브라우저 위에서 바로 코멘트를 모아 AI 에이전트에 전달합니다.</p>
+      </div>
+      <div class="footer"><span>가상 프로젝트 제안 발표.html</span><span>1 / 5</span></div>
+    </section>
+
+    <section class="slide" id="slide-2" data-slide="2" data-section="슬라이드 2 · 2단계 모드">
+      <div>
+        <p class="kicker">SLIDE 2 / 5 · 2-Tier 하이브리드</p>
+        <h1>확장 없이 시작하고, 필요하면 DOM까지</h1>
+        <div class="grid">
+          <div class="card" data-testid="slide2-card-1">
+            <h3>화면 오버레이 (기본)</h3>
+            <p>전년 대비 +12% 빠른 피드백 수집 · 문맥 캡처와 로컬 OCR 제공</p>
+          </div>
+          <div class="card" data-testid="slide2-card-2">
+            <h3>DOM 부스터 (선택)</h3>
+            <p>Chrome/Edge 확장 연결 시 안정 ID와 CSS 경로까지 자동 수집</p>
+          </div>
+          <div class="card" data-testid="slide2-card-3">
+            <h3>단일 단축키 분기</h3>
+            <p>활성 탭 상태를 판별해 자동으로 가장 정밀한 모드로 동작</p>
+          </div>
+        </div>
+      </div>
+      <div class="footer"><span>가상 프로젝트 제안 발표.html</span><span>2 / 5</span></div>
+    </section>
+
+    <section class="slide" id="slide-3" data-slide="3" data-section="슬라이드 3 · 인터랙션 테스트">
+      <div>
+        <p class="kicker">SLIDE 3 / 5 · 패스스루 검증</p>
+        <h1>Alt/Option 홀드로 탭 조작 유지</h1>
+        <div class="tabs">
+          <button class="tab-btn active" type="button" data-tab="overview">요약</button>
+          <button class="tab-btn" type="button" data-tab="security">보안 정책</button>
+          <button class="tab-btn" type="button" data-tab="export">내보내기 규격</button>
+        </div>
+        <div class="tab-panel" id="slide3-tab-panel">
+          주석 모드가 켜져 있어도 화살표 키로 슬라이드를 넘기고, Alt/Option을 누른 채 탭을 전환할 수 있습니다.
+        </div>
+      </div>
+      <div class="footer"><span>가상 프로젝트 제안 발표.html</span><span>3 / 5</span></div>
+    </section>
+
+    <section class="slide" id="slide-4" data-slide="4" data-section="슬라이드 4 · 반복 검토">
+      <div>
+        <p class="kicker">SLIDE 4 / 5 · 보수적 재매칭</p>
+        <h1>문서가 바뀌어도 조용히 오매칭하지 않는다</h1>
+        <p class="lead">전년 대비 +12% 같은 반복 문구가 여러 슬라이드에 있어도 섹션과 주변 문맥을 검증하며, 확신이 없으면 기존 캡처와 함께 재확인을 요청합니다.</p>
+      </div>
+      <div class="footer"><span>가상 프로젝트 제안 발표.html</span><span>4 / 5</span></div>
+    </section>
+
+    <section class="slide" id="slide-5" data-slide="5" data-section="슬라이드 5 · AI 전달">
+      <div>
+        <p class="kicker">SLIDE 5 / 5 · 에이전트 브리지</p>
+        <h1>review.md · review.json · PNG 한 번에 전달</h1>
+        <p class="lead">절대 경로는 기본 내보내기에서 제외되며 원본 HTML 파일은 단 1바이트도 수정되지 않습니다.</p>
+      </div>
+      <div class="footer"><span>가상 프로젝트 제안 발표.html</span><span>5 / 5</span></div>
+    </section>
+
+    <div class="controls">
+      <button type="button" id="prev">이전 슬라이드</button>
+      <button type="button" id="next">다음 슬라이드</button>
+    </div>
+  </main>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    let current = 0;
+    function show(idx) {
+      current = (idx + slides.length) % slides.length;
+      slides.forEach((s, i) => s.classList.toggle('present', i === current));
+      location.hash = '#slide-' + (current + 1);
+    }
+    document.getElementById('prev').onclick = () => show(current - 1);
+    document.getElementById('next').onclick = () => show(current + 1);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') show(current + 1);
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') show(current - 1);
+    });
+    const tabCopy = {
+      overview: '주석 모드가 켜져 있어도 화살표 키로 슬라이드를 넘기고, Alt/Option을 누른 채 탭을 전환할 수 있습니다.',
+      security: '확장과 트레이 앱은 Native Messaging으로 통신하며 자동 업로드와 텔레메트리가 없습니다.',
+      export: 'review.md, review.json, 문맥 PNG를 폴더 또는 ZIP으로 내보냅니다.'
+    };
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('slide3-tab-panel').textContent = tabCopy[btn.dataset.tab];
+      };
+    });
+  </script>
+</body>
+</html>
