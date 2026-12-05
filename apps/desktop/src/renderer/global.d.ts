@@ -48,6 +48,8 @@ declare global {
         tag: CommentTag;
         continueAnnotating: boolean;
       }) => Promise<{ ok: boolean; comment?: CommentRecord }>;
+      addTextComment: (payload: { body: string; tag: CommentTag }) => Promise<{ ok: boolean; comment?: CommentRecord }>;
+      openSettings: () => Promise<boolean>;
       attachFile: (filePath: string) => Promise<ReviewSession | null>;
       pickLocalFile: () => Promise<ReviewSession | null>;
       updateStatus: (commentId: string, status: CommentStatus) => Promise<CommentRecord | null>;

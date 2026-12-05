@@ -130,7 +130,7 @@ function createTrayIcon(): Electron.NativeImage {
   return nativeImage.createEmpty();
 }
 
-const HUB_COLLAPSED = { width: 158, height: 54 };
+const HUB_COLLAPSED = { width: 224, height: 92 };
 const HUB_EXPANDED = { width: 440, height: 650 };
 
 function updateTrayBadge(): void {
@@ -388,6 +388,32 @@ function registerIpcHandlers(): void {
       return { ok: true, comment: record };
     }
   );
+
+  ipcMain.handle(
+    'hrb:add-text-comment',
+    (_evt, payload: { body: string; tag: CommentTag }) => {
+      const text = payload.body?.trim();
+      if (!text) return { ok: false };
+      const session = store.getActiveSession() ?? store.createScreenSession();
+      const record = store.addComment(session.id, {
+        captureSource: 'screen_overlay',
+        targetType: 'pin',
+        status: 'open',
+        tag: payload.tag,
+        body: text,
+        documentHashAtCreation: session.contentHash,
+        screenContext: null,
+        capture: null
+      });
+      notifyHubUpdated();
+      return { ok: true, comment: record };
+    }
+  );
+
+  ipcMain.handle('hrb:open-settings', () => {
+    openOnboardingWindow();
+    return true;
+  });
 
   ipcMain.handle('hrb:attach-file', (_evt, filePath: string) => {
     const active = store.getActiveSession() ?? store.createScreenSession();
