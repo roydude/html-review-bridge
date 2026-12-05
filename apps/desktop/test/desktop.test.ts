@@ -1,0 +1,170 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { exportBundleToFolder, exportBundleToZip } from '../src/main/exporter.js';
+import { decodeNativeMessages, encodeNativeMessage, generateNativeManifest } from '../src/main/native-bridge.js';
+import { hashFileSha256, ReviewStore } from '../src/main/store.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FIXTURE_REPORT = path.resolve(__dirname, '../../../fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
+
+// Minimal valid 1x1 PNG buffer
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+const tempDirs: string[] = [];
+function makeTempDir(prefix: string): string {
+  const d = mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(d);
+  return d;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const d = tempDirs.pop()!;
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+describe('ReviewStore & Exporter integration (Korean paths, persistence, immutability)', () => {
+  it('persists Korean-path fixture sessions across restart without modifying original HTML', async () => {
+    expect(existsSync(FIXTURE_REPORT)).toBe(true);
+    const hashBefore = hashFileSha256(FIXTURE_REPORT);
+    expect(hashBefore).toBeTruthy();
+
+    const dataDir = makeTempDir('hrb-store-');
+    const store1 = new ReviewStore(dataDir);
+    const session = store1.createOrGetLocalFileSession(FIXTURE_REPORT);
+    expect(session.fileName).toBe('2026 상반기 가상 운영 보고서.html');
+    expect(session.relativePath).toContain('fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
+
+    const png1 = store1.saveCapturePng(session.id, 'c1', TINY_PNG);
+    const png2 = store1.saveCapturePng(session.id, 'c2', TINY_PNG);
+    const png3 = store1.saveCapturePng(session.id, 'c3', TINY_PNG);
+
+    store1.addComment(session.id, {
+      id: 'c1',
+      captureSource: 'dom_booster',
+      targetType: 'element',
+      status: 'open',
+      tag: 'copy',
+      body: "KPI 1번 카드의 '142명'을 '142팀'으로 수정해 주세요.",
+      documentHashAtCreation: session.contentHash,
+      sectionContext: { kind: 'section', identifier: '#section-summary', title: '1. 핵심 운영 지표', index: 0, urlHash: null },
+      elementAnchor: {
+        stableId: null,
+        stableAttributes: { 'data-testid': 'kpi-active-teams' },
+        cssPath: 'section#section-summary > div.kpi-grid > div:nth-of-type(1) > p.kpi-value',
+        sectionRelativeCssPath: 'div.kpi-grid > div:nth-of-type(1) > p.kpi-value',
+        tagName: 'p',
+        classList: ['kpi-value'],
+        textQuote: { exact: '142명', prefix: '활성 프로젝트 팀', suffix: '전년 대비 +12%' },
+        outerHtmlSnippet: '<p class="kpi-value">142명</p>'
+      },
+      capture: { contextPngPath: png1, width: 400, height: 200 }
+    });
+
+    store1.addComment(session.id, {
+      id: 'c2',
+      captureSource: 'screen_overlay',
+      targetType: 'area',
+      status: 'open',
+      tag: 'layout',
+      body: 'Canvas 막대 차트 우측 상단 범례가 막대와 겹칩니다.',
+      documentHashAtCreation: session.contentHash,
+      screenContext: {
+        displayId: 1,
+        displayBounds: { x: 0, y: 0, width: 1440, height: 900 },
+        scaleFactor: 2,
+        selectionRect: { x: 300, y: 400, width: 220, height: 60 },
+        contextCropRect: { x: 220, y: 320, width: 380, height: 220 },
+        highlightNormalizedRect: { x: 0.21, y: 0.36, width: 0.58, height: 0.27 },
+        ocr: { text: '목표 기준선 (범례 겹침)', engine: 'macos-vision', confidence: 0.92 }
+      },
+      capture: { contextPngPath: png2, width: 380, height: 220 }
+    });
+
+    store1.addComment(session.id, {
+      id: 'c3',
+      captureSource: 'dom_booster',
+      targetType: 'element',
+      status: 'open',
+      tag: 'data',
+      body: '디자인 시스템 셀 증감률 수치 출처를 주석으로 추가해 주세요.',
+      documentHashAtCreation: session.contentHash,
+      sectionContext: { kind: 'section', identifier: '#section-teams', title: '3. 가상 팀별 세부 현황', index: 2, urlHash: null },
+      elementAnchor: {
+        stableId: null,
+        stableAttributes: { 'data-testid': 'team-row-design' },
+        cssPath: 'section#section-teams > table > tbody > tr:nth-of-type(1) > td:nth-of-type(3)',
+        sectionRelativeCssPath: 'table > tbody > tr:nth-of-type(1) > td:nth-of-type(3)',
+        tagName: 'td',
+        classList: [],
+        textQuote: { exact: '전년 대비 +12%', prefix: '64건', suffix: '세부 보기' },
+        outerHtmlSnippet: '<td>전년 대비 +12%</td>'
+      },
+      capture: { contextPngPath: png3, width: 420, height: 180 }
+    });
+
+    // Simulate app restart with a fresh ReviewStore instance
+    const store2 = new ReviewStore(dataDir);
+    const reloadedSession = store2.getActiveSession();
+    expect(reloadedSession?.id).toBe(session.id);
+    expect(store2.getComments(session.id)).toHaveLength(3);
+
+    // Export folder bundle and verify zero absolute path leaks
+    const exportRoot = makeTempDir('hrb-export-');
+    const folderRes = exportBundleToFolder(store2, session.id, exportRoot, { excludeAbsolutePaths: true });
+    expect(existsSync(folderRes.reviewMdPath)).toBe(true);
+    expect(existsSync(folderRes.reviewJsonPath)).toBe(true);
+    expect(folderRes.imagePaths).toHaveLength(3);
+
+    const mdContent = readFileSync(folderRes.reviewMdPath, 'utf8');
+    const jsonContent = readFileSync(folderRes.reviewJsonPath, 'utf8');
+    expect(mdContent).not.toContain(os.homedir());
+    expect(jsonContent).not.toContain(os.homedir());
+    expect(mdContent).toContain('#1 [DOM 요소 · 문구]');
+    expect(mdContent).toContain('#2 [화면 캡처 · 레이아웃]');
+    expect(mdContent).toContain('#3 [DOM 요소 · 데이터]');
+
+    // Export ZIP bundle
+    const zipPath = path.join(exportRoot, 'bundle.zip');
+    const zipRes = await exportBundleToZip(store2, session.id, zipPath, { excludeAbsolutePaths: true });
+    expect(existsSync(zipRes.zipPath)).toBe(true);
+    expect(zipRes.includedCommentCount).toBe(3);
+
+    // Verify original HTML file remained 100% untouched
+    const hashAfter = hashFileSha256(FIXTURE_REPORT);
+    expect(hashAfter).toBe(hashBefore);
+  });
+});
+
+describe('Native Messaging protocol framing & manifest security', () => {
+  it('encodes and decodes chunked length-prefixed JSON frames accurately', () => {
+    const f1 = encodeNativeMessage({ type: 'ping', timestamp: 12345 });
+    const f2 = encodeNativeMessage({ type: 'command_toggle_annotate', mode: 'auto' });
+    const combined = Buffer.concat([f1, f2]);
+
+    const partA = combined.subarray(0, 7);
+    const partB = combined.subarray(7);
+
+    const step1 = decodeNativeMessages(partA, Buffer.alloc(0));
+    expect(step1.messages).toHaveLength(0);
+
+    const step2 = decodeNativeMessages(partB, step1.rest);
+    expect(step2.messages).toHaveLength(2);
+    expect(step2.messages[0]).toEqual({ type: 'ping', timestamp: 12345 });
+    expect(step2.messages[1]).toEqual({ type: 'command_toggle_annotate', mode: 'auto' });
+    expect(step2.rest.length).toBe(0);
+  });
+
+  it('restricts Native Messaging manifest strictly to allowed extension origins', () => {
+    const manifest = generateNativeManifest('/usr/local/bin/hrb-native-host', ['abcdefghijklmnopabcdefghijklmnop']);
+    expect(manifest.type).toBe('stdio');
+    expect(manifest.allowed_origins).toEqual(['chrome-extension://abcdefghijklmnopabcdefghijklmnop/']);
+  });
+});

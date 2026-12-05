@@ -1,0 +1,24 @@
+{
+  "name": "html-review-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ambient macOS & Windows tray utility and optional Chrome/Edge DOM booster for reviewing local HTML and handing off structured context to AI agents.",
+  "scripts": {
+    "build": "pnpm --filter @html-review-bridge/core build && pnpm --filter @html-review-bridge/extension build && pnpm --filter @html-review-bridge/desktop build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "dev:desktop": "pnpm --filter @html-review-bridge/desktop dev",
+    "build:extension": "pnpm --filter @html-review-bridge/extension build",
+    "build:desktop": "pnpm --filter @html-review-bridge/desktop build"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  }
+}
