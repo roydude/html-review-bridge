@@ -233,6 +233,7 @@ function FloatingHub() {
   const [claudeSessionId, setClaudeSessionId] = useState('');
   const [sending, setSending] = useState(false);
   const [excludeAbs, setExcludeAbs] = useState(true);
+  const [autoResolveOnSend, setAutoResolveOnSend] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadOrcaAgents = async () => {
@@ -253,6 +254,7 @@ function FloatingHub() {
     const next = await window.hrb.getState();
     setState(next);
     setExcludeAbs(next.settings.excludeAbsolutePaths);
+    setAutoResolveOnSend(next.settings.autoResolveOnSend);
     document.documentElement.setAttribute('data-hud-theme', next.settings.theme);
   };
 
@@ -323,18 +325,46 @@ function FloatingHub() {
               </button>
             </div>
 
-            <div style={{ display: 'flex', gap: 5 }}>
-              {(['all', 'open', 'needs_reconfirm', 'resolved'] as const).map((f) => (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 5 }}>
+              <div style={{ display: 'flex', gap: 5 }}>
+                {(['all', 'open', 'needs_reconfirm', 'resolved'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`btn ${filter === f ? 'btn-cobalt' : ''}`}
+                    style={{ padding: '3px 9px', fontSize: 11 }}
+                    onClick={() => setFilter(f)}
+                  >
+                    {f === 'all' ? '전체' : f === 'open' ? '열림' : f === 'needs_reconfirm' ? '재확인' : '해결'}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {activeCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '3px 8px', fontSize: 10.5 }}
+                    onClick={async () => {
+                      const res = await window.hrb.resolveAllOpen();
+                      flash(`${res.count}건을 일괄 해결 처리했습니다`);
+                    }}
+                  >
+                    모두 해결
+                  </button>
+                )}
                 <button
-                  key={f}
                   type="button"
-                  className={`btn ${filter === f ? 'btn-cobalt' : ''}`}
-                  style={{ padding: '3px 9px', fontSize: 11 }}
-                  onClick={() => setFilter(f)}
+                  className="btn"
+                  style={{ padding: '3px 8px', fontSize: 10.5 }}
+                  onClick={async () => {
+                    await window.hrb.newSession();
+                    flash('새 검토 세션을 시작했습니다');
+                  }}
                 >
-                  {f === 'all' ? '전체' : f === 'open' ? '열림' : f === 'needs_reconfirm' ? '재확인' : '해결'}
+                  새 검토
                 </button>
-              ))}
+              </div>
             </div>
           </div>
 
@@ -375,22 +405,39 @@ function FloatingHub() {
                 </button>
               </div>
 
-              <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <input
-                  type="checkbox"
-                  checked={excludeAbs}
-                  onChange={async (e) => {
-                    const checked = e.target.checked;
-                    setExcludeAbs(checked);
-                    const next = await window.hrb.previewExport({ excludeAbsolutePaths: checked });
-                    setExportPreview(next);
-                  }}
-                />
-                절대 경로 제외 (파일명·상대 경로만 포함)
-              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={excludeAbs}
+                    onChange={async (e) => {
+                      const checked = e.target.checked;
+                      setExcludeAbs(checked);
+                      const next = await window.hrb.previewExport({ excludeAbsolutePaths: checked });
+                      setExportPreview(next);
+                    }}
+                  />
+                  절대 경로 제외 (파일명·상대 경로만 포함)
+                </label>
+                <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={autoResolveOnSend}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setAutoResolveOnSend(checked);
+                      void window.hrb.updateSettings({ autoResolveOnSend: checked });
+                    }}
+                  />
+                  전달 완료 시 포함된 코멘트 자동 해결 처리
+                </label>
+              </div>
 
               {exportTab === 'bundle' && (
                 <>
+                  <div style={{ fontSize: 11, color: 'var(--hud-text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    저장 루트: {state?.settings.exportRootDir}
+                  </div>
                   <pre className="preview-pre">{exportPreview.reviewMd}</pre>
                   <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
                     <button type="button" className="btn" onClick={() => setExportPreview(null)}>
@@ -401,10 +448,14 @@ function FloatingHub() {
                         type="button"
                         className="btn"
                         onClick={async () => {
-                          const res = await window.hrb.exportFolder({ excludeAbsolutePaths: excludeAbs });
+                          const res = await window.hrb.exportFolder({
+                            options: { excludeAbsolutePaths: excludeAbs },
+                            pickCustomDir: false,
+                            autoResolve: autoResolveOnSend
+                          });
                           if (res) {
                             await window.hrb.copyText(res.outputDir);
-                            flash('폴더 저장 및 경로 복사 완료');
+                            flash('시점별 폴더 저장 및 경로 복사 완료');
                             setExportPreview(null);
                           }
                         }}
@@ -415,7 +466,10 @@ function FloatingHub() {
                         type="button"
                         className="btn btn-coral"
                         onClick={async () => {
-                          const res = await window.hrb.exportZip({ excludeAbsolutePaths: excludeAbs });
+                          const res = await window.hrb.exportZip({
+                            options: { excludeAbsolutePaths: excludeAbs },
+                            autoResolve: autoResolveOnSend
+                          });
                           if (res) {
                             flash('ZIP 묶음 저장 완료');
                             setExportPreview(null);
@@ -482,7 +536,8 @@ function FloatingHub() {
                         const res = await window.hrb.sendToOrca({
                           orcaSessionId: target.orcaSessionId,
                           kind: target.kind,
-                          options: { excludeAbsolutePaths: excludeAbs }
+                          options: { excludeAbsolutePaths: excludeAbs },
+                          autoResolve: autoResolveOnSend
                         });
                         setSending(false);
                         flash(res.message);
@@ -558,7 +613,8 @@ function FloatingHub() {
                         const res = await window.hrb.sendToClaude({
                           projectPath: claudeProjectPath,
                           sessionId: claudeSessionId,
-                          options: { excludeAbsolutePaths: excludeAbs }
+                          options: { excludeAbsolutePaths: excludeAbs },
+                          autoResolve: autoResolveOnSend
                         });
                         setSending(false);
                         flash(res.message);
@@ -603,18 +659,31 @@ function FloatingHub() {
                           로컬 OCR: {c.screenContext.ocr.text}
                         </div>
                       )}
-                      <div style={{ display: 'flex', gap: 5 }}>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           className="btn"
                           style={{ padding: '2px 8px', fontSize: 11 }}
                           onClick={async () => {
-                            await window.hrb.copySingleComment(c.id);
-                            flash(`#${c.number} 복사 완료`);
+                            const res = await window.hrb.copySingleComment(c.id);
+                            flash(res.hasImage ? `#${c.number} 텍스트+사진 경로 복사 완료` : `#${c.number} 복사 완료`);
                           }}
                         >
-                          복사
+                          복사(사진 포함)
                         </button>
+                        {c.capture && (
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '2px 8px', fontSize: 11 }}
+                            onClick={async () => {
+                              const res = await window.hrb.copySingleImage(c.id);
+                              flash(res.ok ? `#${c.number} 캡처 이미지 복사 완료` : '캡처 이미지를 찾을 수 없습니다');
+                            }}
+                          >
+                            이미지 복사
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn"
@@ -807,6 +876,53 @@ function OnboardingView() {
         >
           {mcpCopied ? '설정 JSON 복사됨' : 'MCP 설정 복사'}
         </button>
+      </div>
+
+      <div className="onboard-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: 13 }}>5. 스크린샷·내보내기 루트 폴더</strong>
+            <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--hud-text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {state?.settings.exportRootDir || '기본 앱 저장 경로'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn"
+            style={{ flexShrink: 0 }}
+            onClick={async () => {
+              const next = await window.hrb.pickExportRoot();
+              if (next) setState((prev) => (prev ? { ...prev, settings: next } : prev));
+            }}
+          >
+            폴더 지정
+          </button>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 12 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: 'var(--hud-text-2)' }}>
+            <input
+              type="checkbox"
+              checked={state?.settings.autoCleanupExports ?? true}
+              onChange={async (e) => {
+                const res = await window.hrb.updateSettings({ autoCleanupExports: e.target.checked });
+                setState((prev) => (prev ? { ...prev, settings: res.settings } : prev));
+              }}
+            />
+            활용 완료(해결) 시 생성된 시점별 폴더 자동 삭제
+          </label>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '3px 9px', fontSize: 11, flexShrink: 0 }}
+            onClick={async () => {
+              await window.hrb.cleanupExportsNow();
+              const refreshed = await window.hrb.getState();
+              setState(refreshed);
+            }}
+          >
+            보관 폴더 정리 ({state?.exportedBundleCount ?? 0})
+          </button>
+        </div>
       </div>
 
       <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>

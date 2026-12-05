@@ -9,31 +9,53 @@ import {
   type ReviewSession
 } from '@html-review-bridge/core';
 
+export interface ExportedBundleRecord {
+  id: string;
+  dirPath: string;
+  rootDir: string;
+  sessionId: string;
+  commentIds: string[];
+  createdAt: string;
+  deleteAfterMs: number | null;
+}
+
+export interface DesktopSettings {
+  shortcut: string;
+  theme: 'light' | 'dark';
+  ocrEnabled: boolean;
+  excludeAbsolutePaths: boolean;
+  exportRootDir: string;
+  autoCleanupExports: boolean;
+  autoResolveOnSend: boolean;
+}
+
 export interface PersistedState {
   version: number;
   activeSessionId: string | null;
   sessions: ReviewSession[];
   comments: CommentRecord[];
-  settings: {
-    shortcut: string;
-    theme: 'light' | 'dark';
-    ocrEnabled: boolean;
-    excludeAbsolutePaths: boolean;
-  };
+  exportedBundles: ExportedBundleRecord[];
+  settings: DesktopSettings;
 }
 
-const DEFAULT_STATE: PersistedState = {
-  version: 1,
-  activeSessionId: null,
-  sessions: [],
-  comments: [],
-  settings: {
-    shortcut: 'CommandOrControl+Shift+A',
-    theme: 'light',
-    ocrEnabled: true,
-    excludeAbsolutePaths: true
-  }
-};
+function createDefaultState(dataDir: string): PersistedState {
+  return {
+    version: 1,
+    activeSessionId: null,
+    sessions: [],
+    comments: [],
+    exportedBundles: [],
+    settings: {
+      shortcut: 'CommandOrControl+Shift+A',
+      theme: 'light',
+      ocrEnabled: true,
+      excludeAbsolutePaths: true,
+      exportRootDir: path.join(dataDir, 'exports'),
+      autoCleanupExports: true,
+      autoResolveOnSend: true
+    }
+  };
+}
 
 export function hashFileSha256(filePath: string): string | null {
   try {
@@ -57,6 +79,14 @@ export function inferProjectRoot(filePath: string): string | null {
   return null;
 }
 
+function isSafeManagedExportDir(dirPath: string, rootDir: string): boolean {
+  const resolvedDir = path.resolve(dirPath);
+  const resolvedRoot = path.resolve(rootDir);
+  if (path.dirname(resolvedDir) !== resolvedRoot) return false;
+  const base = path.basename(resolvedDir);
+  return base.startsWith('review-bundle-') || base.startsWith('review-item-');
+}
+
 /**
  * Local userData persistence store with atomic temp-file rename writes
  * and per-session PNG capture directory. Never touches original HTML files.
@@ -65,6 +95,7 @@ export class ReviewStore {
   private readonly dbFile: string;
   private readonly capturesRoot: string;
   private state: PersistedState;
+  private lastFlushAt = 0;
 
   constructor(private readonly dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
@@ -74,40 +105,66 @@ export class ReviewStore {
     this.state = this.load();
   }
 
+  getDbFilePath(): string {
+    return this.dbFile;
+  }
+
+  getLastFlushAt(): number {
+    return this.lastFlushAt;
+  }
+
   private load(): PersistedState {
+    const defaults = createDefaultState(this.dataDir);
     if (!existsSync(this.dbFile)) {
-      return structuredClone(DEFAULT_STATE);
+      return defaults;
     }
     try {
       const raw = readFileSync(this.dbFile, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       return {
-        ...structuredClone(DEFAULT_STATE),
+        ...defaults,
         ...parsed,
+        exportedBundles: Array.isArray(parsed.exportedBundles) ? parsed.exportedBundles : [],
         settings: {
-          ...DEFAULT_STATE.settings,
+          ...defaults.settings,
           ...(parsed.settings ?? {})
         }
       };
     } catch {
-      return structuredClone(DEFAULT_STATE);
+      return defaults;
     }
+  }
+
+  reloadFromDisk(): boolean {
+    if (!existsSync(this.dbFile)) return false;
+    this.state = this.load();
+    return true;
   }
 
   private flush(): void {
     const tmp = `${this.dbFile}.${process.pid}.${Date.now()}.tmp`;
     writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
     renameSync(tmp, this.dbFile);
+    this.lastFlushAt = Date.now();
   }
 
-  getSettings(): PersistedState['settings'] {
+  getSettings(): DesktopSettings {
     return { ...this.state.settings };
   }
 
-  updateSettings(patch: Partial<PersistedState['settings']>): PersistedState['settings'] {
+  updateSettings(patch: Partial<DesktopSettings>): DesktopSettings {
     this.state.settings = { ...this.state.settings, ...patch };
+    if (this.state.settings.exportRootDir) {
+      mkdirSync(this.state.settings.exportRootDir, { recursive: true });
+    }
     this.flush();
     return this.getSettings();
+  }
+
+  getExportRootDir(): string {
+    const root = this.state.settings.exportRootDir || path.join(this.dataDir, 'exports');
+    mkdirSync(root, { recursive: true });
+    return root;
   }
 
   listSessions(): ReviewSession[] {
@@ -266,6 +323,28 @@ export class ReviewStore {
     return c;
   }
 
+  resolveComments(commentIds: string[]): number {
+    const targetSet = new Set(commentIds);
+    const now = new Date().toISOString();
+    let count = 0;
+    for (const c of this.state.comments) {
+      if (targetSet.has(c.id) && c.status !== 'resolved' && c.status !== 'dismissed') {
+        c.status = 'resolved';
+        c.updatedAt = now;
+        count += 1;
+      }
+    }
+    if (count > 0) this.flush();
+    return count;
+  }
+
+  resolveAllOpenInSession(sessionId: string): number {
+    const ids = this.state.comments
+      .filter((c) => c.sessionId === sessionId && (c.status === 'open' || c.status === 'needs_reconfirm'))
+      .map((c) => c.id);
+    return this.resolveComments(ids);
+  }
+
   deleteComment(commentId: string): boolean {
     const idx = this.state.comments.findIndex((item) => item.id === commentId);
     if (idx === -1) return false;
@@ -276,6 +355,80 @@ export class ReviewStore {
     }
     this.flush();
     return true;
+  }
+
+  recordExportedBundle(params: {
+    dirPath: string;
+    rootDir: string;
+    sessionId: string;
+    commentIds: string[];
+    graceMs?: number;
+  }): ExportedBundleRecord {
+    const now = Date.now();
+    const record: ExportedBundleRecord = {
+      id: `exp_${randomUUID()}`,
+      dirPath: path.resolve(params.dirPath),
+      rootDir: path.resolve(params.rootDir),
+      sessionId: params.sessionId,
+      commentIds: [...params.commentIds],
+      createdAt: new Date(now).toISOString(),
+      deleteAfterMs: params.graceMs ? now + params.graceMs : null
+    };
+    this.state.exportedBundles.push(record);
+    this.flush();
+    return record;
+  }
+
+  listExportedBundles(): ExportedBundleRecord[] {
+    return this.state.exportedBundles.filter((b) => existsSync(b.dirPath));
+  }
+
+  /**
+   * Safely cleans up timestamped bundle folders created by this app once all referenced
+   * comments are resolved/dismissed (or when force=true for manual cleanup).
+   * Strictly verifies the folder is a managed review-bundle-* / review-item-* folder
+   * directly inside its recorded rootDir.
+   */
+  cleanupExportedBundles(options: { force?: boolean; ignoreGrace?: boolean; nowMs?: number } = {}): string[] {
+    const force = options.force ?? false;
+    const ignoreGrace = options.ignoreGrace ?? false;
+    const nowMs = options.nowMs ?? Date.now();
+
+    if (!force && !this.state.settings.autoCleanupExports) {
+      return [];
+    }
+
+    const removedDirs: string[] = [];
+    const remaining: ExportedBundleRecord[] = [];
+
+    for (const bundle of this.state.exportedBundles) {
+      if (!existsSync(bundle.dirPath)) {
+        continue;
+      }
+
+      const allCompleted =
+        bundle.commentIds.length > 0 &&
+        bundle.commentIds.every((cid) => {
+          const found = this.state.comments.find((c) => c.id === cid);
+          return !found || found.status === 'resolved' || found.status === 'dismissed';
+        });
+
+      const graceElapsed = ignoreGrace || !bundle.deleteAfterMs || nowMs >= bundle.deleteAfterMs;
+      const shouldDelete = force || (allCompleted && graceElapsed);
+
+      if (shouldDelete && isSafeManagedExportDir(bundle.dirPath, bundle.rootDir)) {
+        rmSync(bundle.dirPath, { recursive: true, force: true });
+        removedDirs.push(bundle.dirPath);
+      } else {
+        remaining.push(bundle);
+      }
+    }
+
+    if (removedDirs.length > 0 || remaining.length !== this.state.exportedBundles.length) {
+      this.state.exportedBundles = remaining;
+      this.flush();
+    }
+    return removedDirs;
   }
 
   handleDocumentModified(canonicalPath: string): { session: ReviewSession; newHash: string } | null {

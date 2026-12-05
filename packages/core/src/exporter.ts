@@ -60,7 +60,8 @@ export function selectExportComments(
 export function generateSingleCommentMarkdown(
   session: ReviewSession,
   comment: CommentRecord,
-  excludeAbsolutePaths = true
+  excludeAbsolutePaths = true,
+  captureFilePath?: string | null
 ): string {
   const relPath =
     session.relativePath ?? deriveRelativePath(session.canonicalPath, session.projectRootPath, session.fileName);
@@ -105,7 +106,11 @@ export function generateSingleCommentMarkdown(
   }
 
   const raw = lines.join('\n');
-  return excludeAbsolutePaths ? sanitizeTextPaths(raw, pathCtx) : raw;
+  const sanitized = excludeAbsolutePaths ? sanitizeTextPaths(raw, pathCtx) : raw;
+  if (captureFilePath && captureFilePath.trim()) {
+    return `${sanitized}\n- 캡처 이미지: \`${captureFilePath.trim()}\``;
+  }
+  return sanitized;
 }
 
 export function buildExportBundle(

@@ -15,12 +15,19 @@ contextBridge.exposeInMainWorld('hrb', {
   pickLocalFile: () => ipcRenderer.invoke('hrb:pick-local-file'),
   updateStatus: (commentId: string, status: CommentStatus) =>
     ipcRenderer.invoke('hrb:update-status', commentId, status),
+  resolveAllOpen: () => ipcRenderer.invoke('hrb:resolve-all-open'),
+  newSession: () => ipcRenderer.invoke('hrb:new-session'),
   deleteComment: (commentId: string) => ipcRenderer.invoke('hrb:delete-comment', commentId),
   copyAllMarkdown: (options?: ExportOptions) => ipcRenderer.invoke('hrb:copy-all-markdown', options),
   copySingleComment: (commentId: string) => ipcRenderer.invoke('hrb:copy-single-comment', commentId),
+  copySingleImage: (commentId: string) => ipcRenderer.invoke('hrb:copy-single-image', commentId),
   previewExport: (options?: ExportOptions) => ipcRenderer.invoke('hrb:preview-export', options),
-  exportFolder: (options?: ExportOptions) => ipcRenderer.invoke('hrb:export-folder', options),
-  exportZip: (options?: ExportOptions) => ipcRenderer.invoke('hrb:export-zip', options),
+  exportFolder: (payload?: { options?: ExportOptions; pickCustomDir?: boolean; autoResolve?: boolean }) =>
+    ipcRenderer.invoke('hrb:export-folder', payload),
+  exportZip: (payload?: { options?: ExportOptions; autoResolve?: boolean }) =>
+    ipcRenderer.invoke('hrb:export-zip', payload),
+  pickExportRoot: () => ipcRenderer.invoke('hrb:pick-export-root'),
+  cleanupExportsNow: () => ipcRenderer.invoke('hrb:cleanup-exports-now'),
   listOrcaAgents: () => ipcRenderer.invoke('hrb:list-orca-agents'),
   pickProjectDir: () => ipcRenderer.invoke('hrb:pick-project-dir'),
   sendToOrca: (payload: {
@@ -28,12 +35,14 @@ contextBridge.exposeInMainWorld('hrb', {
     kind: 'chat' | 'terminal';
     options?: ExportOptions;
     customNote?: string;
+    autoResolve?: boolean;
   }) => ipcRenderer.invoke('hrb:send-to-orca', payload),
   sendToClaude: (payload: {
     projectPath: string;
     sessionId?: string;
     options?: ExportOptions;
     customNote?: string;
+    autoResolve?: boolean;
   }) => ipcRenderer.invoke('hrb:send-to-claude', payload),
   getMcpConfig: () => ipcRenderer.invoke('hrb:get-mcp-config'),
   copyText: (text: string) => ipcRenderer.invoke('hrb:copy-text', text),
