@@ -179,21 +179,22 @@ html, body, #root {
   flex-direction: column;
   justify-content: flex-end;
   align-items: flex-end;
-  padding: 10px;
-  gap: 10px;
+  padding: 6px;
+  gap: 8px;
 }
 
 .drawer-shell {
-  width: 416px;
-  max-height: 576px;
+  width: 422px;
+  max-height: 572px;
   border-radius: 20px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  -webkit-app-region: no-drag;
 }
 
 .drawer-head {
-  padding: 14px 16px 12px;
+  padding: 13px 15px 11px;
   border-bottom: 1px solid var(--hud-divider);
   display: flex;
   flex-direction: column;
@@ -203,7 +204,7 @@ html, body, #root {
 .drawer-list {
   flex: 1;
   overflow-y: auto;
-  padding: 12px;
+  padding: 11px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -222,25 +223,86 @@ html, body, #root {
 }
 
 .pill-bar {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px 7px 12px;
+  gap: 5px;
+  padding: 5px 7px 5px 8px;
   border-radius: 999px;
+  -webkit-app-region: drag;
+  cursor: grab;
+  user-select: none;
+}
+
+.pill-grip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--hud-text-3);
+  opacity: 0.75;
 }
 
 .pill-count {
   min-width: 22px;
   height: 22px;
-  padding: 0 7px;
+  padding: 0 6px;
   border-radius: 999px;
   background: var(--coral);
   color: #fff;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+.pill-count.empty {
+  background: var(--hud-chip-hover);
+  color: var(--hud-text-2);
+}
+
+.icon-btn {
+  -webkit-app-region: no-drag;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--hud-chip-bg);
+  color: var(--hud-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 120ms ease, color 120ms ease, transform 100ms ease;
+}
+.icon-btn:hover {
+  background: var(--hud-chip-hover);
+}
+.icon-btn:active {
+  transform: scale(0.95);
+}
+.icon-btn.accent {
+  background: var(--coral);
+  color: #fff;
+}
+.icon-btn.accent:hover {
+  background: var(--coral-hover);
+}
+.icon-btn.cobalt {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+}
+.icon-btn.cobalt:hover {
+  background: var(--cobalt);
+  color: #fff;
+}
+.icon-btn.sm {
+  width: 26px;
+  height: 26px;
+}
+
+.btn-inline-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 /* Onboarding */

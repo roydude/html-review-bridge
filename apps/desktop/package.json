@@ -17,6 +17,7 @@
     "@html-review-bridge/mcp": "workspace:*",
     "archiver": "^7.0.1",
     "chokidar": "^4.0.3",
+    "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
