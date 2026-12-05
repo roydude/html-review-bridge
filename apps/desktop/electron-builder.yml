@@ -1,0 +1,24 @@
+appId: com.htmlreviewbridge.app
+productName: HTML Review Bridge
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: HTML-Review-Bridge-Setup-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+  artifactName: HTML-Review-Bridge-${version}-mac-${arch}.${ext}

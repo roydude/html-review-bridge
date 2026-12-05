@@ -225,8 +225,24 @@ function FloatingHub() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'open' | 'needs_reconfirm' | 'resolved'>('all');
   const [exportPreview, setExportPreview] = useState<ExportBundle | null>(null);
+  const [exportTab, setExportTab] = useState<'bundle' | 'orca' | 'claude'>('bundle');
+  const [orcaAgents, setOrcaAgents] = useState<Array<{ orcaSessionId: string; kind: 'chat' | 'terminal'; agent: string; state: string; repo: string; workspace: string; title: string }>>([]);
+  const [orcaAvailable, setOrcaAvailable] = useState<boolean | null>(null);
+  const [selectedOrcaId, setSelectedOrcaId] = useState('');
+  const [claudeProjectPath, setClaudeProjectPath] = useState('');
+  const [claudeSessionId, setClaudeSessionId] = useState('');
+  const [sending, setSending] = useState(false);
   const [excludeAbs, setExcludeAbs] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const loadOrcaAgents = async () => {
+    const res = await window.hrb.listOrcaAgents();
+    setOrcaAvailable(res.available);
+    setOrcaAgents(res.agents);
+    if (res.agents.length > 0 && !selectedOrcaId) {
+      setSelectedOrcaId(res.agents[0].orcaSessionId);
+    }
+  };
 
   const toggleDrawer = (next: boolean) => {
     setDrawerOpen(next);
@@ -324,6 +340,41 @@ function FloatingHub() {
 
           {exportPreview ? (
             <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 5 }}>
+                <button
+                  type="button"
+                  className={`btn ${exportTab === 'bundle' ? 'btn-cobalt' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: 11.5 }}
+                  onClick={() => setExportTab('bundle')}
+                >
+                  폴더 / ZIP
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${exportTab === 'orca' ? 'btn-cobalt' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: 11.5 }}
+                  onClick={() => {
+                    setExportTab('orca');
+                    void loadOrcaAgents();
+                  }}
+                >
+                  Orca 전송
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${exportTab === 'claude' ? 'btn-cobalt' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: 11.5 }}
+                  onClick={() => {
+                    setExportTab('claude');
+                    if (!claudeProjectPath && state?.activeSession?.projectRootPath) {
+                      setClaudeProjectPath(state.activeSession.projectRootPath);
+                    }
+                  }}
+                >
+                  Claude Code
+                </button>
+              </div>
+
               <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input
                   type="checkbox"
@@ -337,41 +388,188 @@ function FloatingHub() {
                 />
                 절대 경로 제외 (파일명·상대 경로만 포함)
               </label>
-              <pre className="preview-pre">{exportPreview.reviewMd}</pre>
-              <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
-                <button type="button" className="btn" onClick={() => setExportPreview(null)}>
-                  뒤로
-                </button>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={async () => {
-                      const res = await window.hrb.exportFolder({ excludeAbsolutePaths: excludeAbs });
-                      if (res) {
-                        await window.hrb.copyText(res.outputDir);
-                        flash('폴더 저장 및 경로 복사 완료');
-                        setExportPreview(null);
-                      }
-                    }}
-                  >
-                    폴더 저장
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-coral"
-                    onClick={async () => {
-                      const res = await window.hrb.exportZip({ excludeAbsolutePaths: excludeAbs });
-                      if (res) {
-                        flash('ZIP 묶음 저장 완료');
-                        setExportPreview(null);
-                      }
-                    }}
-                  >
-                    ZIP 내보내기
-                  </button>
-                </div>
-              </div>
+
+              {exportTab === 'bundle' && (
+                <>
+                  <pre className="preview-pre">{exportPreview.reviewMd}</pre>
+                  <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
+                    <button type="button" className="btn" onClick={() => setExportPreview(null)}>
+                      뒤로
+                    </button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={async () => {
+                          const res = await window.hrb.exportFolder({ excludeAbsolutePaths: excludeAbs });
+                          if (res) {
+                            await window.hrb.copyText(res.outputDir);
+                            flash('폴더 저장 및 경로 복사 완료');
+                            setExportPreview(null);
+                          }
+                        }}
+                      >
+                        폴더 저장
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-coral"
+                        onClick={async () => {
+                          const res = await window.hrb.exportZip({ excludeAbsolutePaths: excludeAbs });
+                          if (res) {
+                            flash('ZIP 묶음 저장 완료');
+                            setExportPreview(null);
+                          }
+                        }}
+                      >
+                        ZIP 내보내기
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {exportTab === 'orca' && (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                    <span style={{ color: 'var(--hud-text-2)' }}>전송할 Orca 에이전트 선택</span>
+                    <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => void loadOrcaAgents()}>
+                      새로고침
+                    </button>
+                  </div>
+                  {orcaAvailable === false ? (
+                    <div style={{ fontSize: 12, color: 'var(--hud-text-2)', padding: 10, borderRadius: 10, background: 'var(--hud-chip-bg)' }}>
+                      실행 중인 Orca CLI에 연결하지 못했습니다. 폴더 저장 후 경로를 붙여 넣어 전달해 주세요.
+                    </div>
+                  ) : orcaAgents.length === 0 ? (
+                    <div style={{ fontSize: 12, color: 'var(--hud-text-2)', padding: 10, borderRadius: 10, background: 'var(--hud-chip-bg)' }}>
+                      감지된 Orca 세션이 없습니다.
+                    </div>
+                  ) : (
+                    <select
+                      value={selectedOrcaId}
+                      onChange={(e) => setSelectedOrcaId(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        border: '1px solid var(--hud-border)',
+                        background: 'var(--hud-input-bg)',
+                        color: 'var(--hud-text)',
+                        fontSize: 12
+                      }}
+                    >
+                      {orcaAgents.slice(0, 20).map((a) => (
+                        <option key={a.orcaSessionId} value={a.orcaSessionId}>
+                          [{a.kind === 'chat' ? '채팅' : '터미널'} · {a.agent}] {a.repo ? `${a.repo} — ` : ''}{a.title.slice(0, 36)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <pre className="preview-pre" style={{ maxHeight: 140 }}>{exportPreview.reviewMd}</pre>
+                  <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
+                    <button type="button" className="btn" onClick={() => setExportPreview(null)}>
+                      뒤로
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-coral"
+                      disabled={sending || !selectedOrcaId}
+                      onClick={async () => {
+                        const target = orcaAgents.find((a) => a.orcaSessionId === selectedOrcaId);
+                        if (!target) return;
+                        setSending(true);
+                        const res = await window.hrb.sendToOrca({
+                          orcaSessionId: target.orcaSessionId,
+                          kind: target.kind,
+                          options: { excludeAbsolutePaths: excludeAbs }
+                        });
+                        setSending(false);
+                        flash(res.message);
+                        if (res.ok) setExportPreview(null);
+                      }}
+                    >
+                      {sending ? '전송 중...' : 'Orca로 보내기'}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {exportTab === 'claude' && (
+                <>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12 }}>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        value={claudeProjectPath}
+                        onChange={(e) => setClaudeProjectPath(e.target.value)}
+                        placeholder="프로젝트 폴더 경로"
+                        style={{
+                          flex: 1,
+                          padding: '7px 9px',
+                          borderRadius: 9,
+                          border: '1px solid var(--hud-border)',
+                          background: 'var(--hud-input-bg)',
+                          color: 'var(--hud-text)',
+                          fontSize: 12
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={async () => {
+                          const dir = await window.hrb.pickProjectDir();
+                          if (dir) setClaudeProjectPath(dir);
+                        }}
+                      >
+                        폴더 선택
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <input
+                        value={claudeSessionId}
+                        onChange={(e) => setClaudeSessionId(e.target.value)}
+                        placeholder="Claude Code 세션 ID (비워두면 새 대화)"
+                        style={{
+                          flex: 1,
+                          padding: '7px 9px',
+                          borderRadius: 9,
+                          border: '1px solid var(--hud-border)',
+                          background: 'var(--hud-input-bg)',
+                          color: 'var(--hud-text)',
+                          fontSize: 12
+                        }}
+                      />
+                      <span className={`badge ${claudeSessionId.trim() ? 'badge-emerald' : 'badge-amber'}`}>
+                        {claudeSessionId.trim() ? '세션 재개' : '새 대화'}
+                      </span>
+                    </div>
+                  </div>
+                  <pre className="preview-pre" style={{ maxHeight: 130 }}>{exportPreview.reviewMd}</pre>
+                  <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
+                    <button type="button" className="btn" onClick={() => setExportPreview(null)}>
+                      뒤로
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-cobalt"
+                      disabled={sending}
+                      onClick={async () => {
+                        setSending(true);
+                        const res = await window.hrb.sendToClaude({
+                          projectPath: claudeProjectPath,
+                          sessionId: claudeSessionId,
+                          options: { excludeAbsolutePaths: excludeAbs }
+                        });
+                        setSending(false);
+                        flash(res.message);
+                        if (res.ok) setExportPreview(null);
+                      }}
+                    >
+                      {sending ? '전송 중...' : 'Claude Code로 보내기'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <>
@@ -490,6 +688,7 @@ function OnboardingView() {
   const [state, setState] = useState<DesktopState | null>(null);
   const [shortcut, setShortcut] = useState('CommandOrControl+Shift+A');
   const [recording, setRecording] = useState(false);
+  const [mcpCopied, setMcpCopied] = useState(false);
 
   useEffect(() => {
     void window.hrb.getState().then((s) => {
@@ -586,6 +785,28 @@ function OnboardingView() {
         <span className={`badge ${state?.extensionConnected ? 'badge-emerald' : 'badge-cobalt'}`}>
           {state?.extensionConnected ? '연결됨' : '선택 사항'}
         </span>
+      </div>
+
+      <div className="onboard-card">
+        <div>
+          <strong style={{ fontSize: 13 }}>4. [선택] 로컬 MCP 연결 (stdio)</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
+            외부 포트 없이 로컬 파이프로 연결됩니다. Antigravity·Claude Code·Codex에서 코멘트와 캡처를 바로 조회합니다.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn"
+          style={{ flexShrink: 0 }}
+          onClick={async () => {
+            const cfg = await window.hrb.getMcpConfig();
+            await window.hrb.copyText(cfg.configJson);
+            setMcpCopied(true);
+            setTimeout(() => setMcpCopied(false), 2000);
+          }}
+        >
+          {mcpCopied ? '설정 JSON 복사됨' : 'MCP 설정 복사'}
+        </button>
       </div>
 
       <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
