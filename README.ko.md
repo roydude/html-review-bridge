@@ -77,7 +77,7 @@ html-review-bridge/
 ### 일반 사용자 설치 (GitHub Releases)
 
 - [GitHub Releases](https://github.com/roydude/html-review-bridge/releases)에서 OS에 맞는 설치 파일(macOS `.dmg`, Windows `.exe`, 선택 확장 `.zip`)을 내려받아 설치합니다.
-- 버전 태그(`v0.1.0` 등)를 푸시하면 `.github/workflows/release.yml`이 macOS/Windows 설치 파일과 확장 묶음을 자동 빌드해 Releases에 업로드합니다.
+- 버전 태그(`v1.0.0` 등)를 푸시하면 `.github/workflows/release.yml`이 macOS/Windows 설치 파일과 확장 묶음을 자동 빌드해 Releases에 업로드합니다.
 
 ### 개발 환경 실행 및 macOS 로컬 설치
 
