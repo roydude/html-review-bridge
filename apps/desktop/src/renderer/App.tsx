@@ -781,7 +781,7 @@ function FloatingHub() {
               <div className="drawer-list">
                 {filtered.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--hud-text-3)', fontSize: 12 }}>
-                    코멘트가 없습니다. 단축키({state?.settings.shortcut ? formatShortcutLabel(state.settings.shortcut) : '⌘ Command + ⇧ Shift + A'})로 주석을 시작하세요.
+                    코멘트가 없습니다. 단축키({state?.settings.shortcut ? formatShortcutLabel(state.settings.shortcut) : '⌘ Command + ⇧ Shift + A'})로 코멘트를 남겨보세요.
                   </div>
                 ) : (
                   filtered.map((c) => (
