@@ -53,6 +53,35 @@ declare global {
       previewExport: (options?: ExportOptions) => Promise<ExportBundle | null>;
       exportFolder: (options?: ExportOptions) => Promise<{ outputDir: string } | null>;
       exportZip: (options?: ExportOptions) => Promise<{ zipPath: string } | null>;
+      listOrcaAgents: () => Promise<{
+        available: boolean;
+        executable: string | null;
+        agents: Array<{
+          orcaSessionId: string;
+          kind: 'chat' | 'terminal';
+          agent: string;
+          state: string;
+          repo: string;
+          workspace: string;
+          title: string;
+          updatedAt: number;
+        }>;
+        reason?: string;
+      }>;
+      pickProjectDir: () => Promise<string | null>;
+      sendToOrca: (payload: {
+        orcaSessionId: string;
+        kind: 'chat' | 'terminal';
+        options?: ExportOptions;
+        customNote?: string;
+      }) => Promise<{ ok: boolean; message: string; bundleDir: string }>;
+      sendToClaude: (payload: {
+        projectPath: string;
+        sessionId?: string;
+        options?: ExportOptions;
+        customNote?: string;
+      }) => Promise<{ ok: boolean; message: string; bundleDir: string; isNewConversation?: boolean }>;
+      getMcpConfig: () => Promise<{ scriptPath: string; configJson: string }>;
       copyText: (text: string) => Promise<boolean>;
       updateSettings: (patch: Record<string, unknown>) => Promise<{ settings: DesktopState['settings']; shortcutRegistered: boolean }>;
       openScreenPermissionSettings: () => Promise<boolean>;

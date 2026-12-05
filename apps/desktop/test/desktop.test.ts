@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { buildAgentHandoffPrompt, buildMcpConfigSnippet, parseOrcaAgentListJson } from '../src/main/agent-bridge.js';
 import { exportBundleToFolder, exportBundleToZip } from '../src/main/exporter.js';
 import { decodeNativeMessages, encodeNativeMessage, generateNativeManifest } from '../src/main/native-bridge.js';
 import { hashFileSha256, ReviewStore } from '../src/main/store.js';
@@ -166,5 +167,36 @@ describe('Native Messaging protocol framing & manifest security', () => {
     const manifest = generateNativeManifest('/usr/local/bin/hrb-native-host', ['abcdefghijklmnopabcdefghijklmnop']);
     expect(manifest.type).toBe('stdio');
     expect(manifest.allowed_origins).toEqual(['chrome-extension://abcdefghijklmnopabcdefghijklmnop/']);
+  });
+});
+
+describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)', () => {
+  it('parses orca agent list --json output sorted by updatedAt descending', () => {
+    const sample = JSON.stringify({
+      ok: true,
+      result: {
+        agents: [
+          { orcaSessionId: 's-old', kind: 'terminal', agent: 'claude', state: 'done', repo: 'demo', workspace: 'main', title: 'Old task', updatedAt: 100 },
+          { orcaSessionId: 's-new', kind: 'chat', agent: 'antigravity', state: 'waiting', repo: 'hrb', workspace: 'feat', title: 'Current chat', updatedAt: 200 }
+        ]
+      }
+    });
+    const list = parseOrcaAgentListJson(sample);
+    expect(list).toHaveLength(2);
+    expect(list[0].orcaSessionId).toBe('s-new');
+    expect(list[0].kind).toBe('chat');
+    expect(list[1].kind).toBe('terminal');
+  });
+
+  it('generates clean handoff prompt and stdio-only MCP config JSON', () => {
+    const prompt = buildAgentHandoffPrompt('/tmp/bundle-1', 4);
+    expect(prompt).toContain('4건');
+    expect(prompt).toContain('/tmp/bundle-1');
+
+    const cfg = JSON.parse(buildMcpConfigSnippet('/Applications/HTML Review Bridge.app/Contents/Resources/app/dist/mcp/server.cjs')) as {
+      mcpServers: { 'html-review-bridge': { command: string; args: string[] } };
+    };
+    expect(cfg.mcpServers['html-review-bridge'].command).toBe('node');
+    expect(cfg.mcpServers['html-review-bridge'].args[0]).toContain('dist/mcp/server.cjs');
   });
 });

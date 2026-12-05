@@ -22,6 +22,12 @@ import {
   type ExportOptions,
   type Rect
 } from '@html-review-bridge/core';
+import {
+  buildMcpConfigSnippet,
+  listOrcaAgents,
+  sendBundleToClaudeCode,
+  sendBundleToOrca
+} from './agent-bridge.js';
 import { exportBundleToFolder, exportBundleToZip } from './exporter.js';
 import { NativeBridgeServer } from './native-bridge.js';
 import { runLocalOcr } from './ocr.js';
@@ -167,8 +173,8 @@ function openOnboardingWindow(): void {
     return;
   }
   onboardWindow = new BrowserWindow({
-    width: 650,
-    height: 450,
+    width: 660,
+    height: 540,
     title: 'HTML Review Bridge',
     resizable: false,
     webPreferences: {
@@ -409,6 +415,78 @@ function registerIpcHandlers(): void {
     });
     if (picked.canceled || !picked.filePath) return null;
     return exportBundleToZip(store, active.id, picked.filePath, options);
+  });
+
+  ipcMain.handle('hrb:list-orca-agents', () => listOrcaAgents());
+
+  ipcMain.handle('hrb:pick-project-dir', async () => {
+    const picked = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    return picked.canceled ? null : picked.filePaths[0] ?? null;
+  });
+
+  ipcMain.handle(
+    'hrb:send-to-orca',
+    async (
+      _evt,
+      payload: { orcaSessionId: string; kind: 'chat' | 'terminal'; options?: ExportOptions; customNote?: string }
+    ) => {
+      const active = store.getActiveSession();
+      if (!active) return { ok: false, message: '활성 검토 세션이 없습니다.', bundleDir: '' };
+
+      const exportsRoot = path.join(app.getPath('userData'), 'exports');
+      const exported = exportBundleToFolder(store, active.id, exportsRoot, payload.options);
+      const count = store.getComments(active.id).filter((c) => c.status !== 'resolved' && c.status !== 'dismissed').length;
+
+      const res = await sendBundleToOrca({
+        orcaSessionId: payload.orcaSessionId,
+        kind: payload.kind,
+        bundleDir: exported.outputDir,
+        reviewMdPath: exported.reviewMdPath,
+        commentCount: count,
+        customNote: payload.customNote
+      });
+
+      if (!res.ok) {
+        clipboard.writeText(exported.outputDir);
+      }
+      return res;
+    }
+  );
+
+  ipcMain.handle(
+    'hrb:send-to-claude',
+    async (
+      _evt,
+      payload: { projectPath: string; sessionId?: string; options?: ExportOptions; customNote?: string }
+    ) => {
+      const active = store.getActiveSession();
+      if (!active) return { ok: false, message: '활성 검토 세션이 없습니다.', bundleDir: '' };
+
+      const exportsRoot = path.join(app.getPath('userData'), 'exports');
+      const exported = exportBundleToFolder(store, active.id, exportsRoot, payload.options);
+      const count = store.getComments(active.id).filter((c) => c.status !== 'resolved' && c.status !== 'dismissed').length;
+
+      const res = await sendBundleToClaudeCode({
+        projectPath: payload.projectPath || active.projectRootPath || '',
+        sessionId: payload.sessionId,
+        bundleDir: exported.outputDir,
+        commentCount: count,
+        customNote: payload.customNote
+      });
+
+      if (!res.ok) {
+        clipboard.writeText(exported.outputDir);
+      }
+      return res;
+    }
+  );
+
+  ipcMain.handle('hrb:get-mcp-config', () => {
+    const mcpScript = path.join(__dirname, '../mcp/server.cjs');
+    return {
+      scriptPath: mcpScript,
+      configJson: buildMcpConfigSnippet(mcpScript)
+    };
   });
 
   ipcMain.handle('hrb:copy-text', (_evt, text: string) => {

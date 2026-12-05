@@ -1,7 +1,11 @@
 <div align="center">
   <img src="./assets/symbol.png" alt="HTML Review Bridge Symbol" width="96" height="96" />
   <h1>HTML Review Bridge</h1>
-  <p><strong>평소 쓰던 브라우저에서 HTML을 보다가 단축키 한 번으로 코멘트를 남기고, 정확한 위치·캡처와 함께 AI 에이전트에 한 번에 전달하는 macOS·Windows 트레이 상주 브리지.</strong></p>
+  <p><strong>더 이상 AI에게 직접 설명하지 마세요.</strong></p>
+  <p>AI 에이전트에게 화면 수정을 요청하는 가장 간편한 방법, <strong>HTML Review Bridge</strong>.</p>
+  <p>
+    브라우저에서 프로토타입을 보다 수정할 게 있으면 클릭해서 코멘트를 남기세요.<br/>그리고 AI에게 코멘트와 캡처를 바로 전달하세요.
+  </p>
   <p>
     <code>macOS &amp; Windows</code> · <code>Local-First</code> · <code>Zero DOM Mutation</code> · <code>Optional Chrome/Edge DOM Booster</code>
   </p>
@@ -48,37 +52,45 @@
 
 ## AI 연결 순서
 
-1. **복사·파일 내보내기부터 (MVP 구현 완료):** Claude Code, GPT/Codex, Antigravity, Grok Build 등 어느 쪽이든 사용자가 세션을 직접 선택해 붙여 넣거나 첨부할 수 있게 합니다.
-2. **Claude Code 연동 + 로컬 MCP 서버 검증 (후속):** 공식적으로 지원되는 세션 재개(`--resume`) 방법을 확인해 프로젝트 경로와 사용자가 지정한 세션 ID를 연결하고, 에이전트가 HTML을 만들 때 문서와 세션을 함께 등록하는 경량 CLI/Hook 흐름을 검토합니다. 동시에 옵트인 로컬 MCP 서버(`html-review-bridge-mcp`)로 MCP 지원 에이전트가 미해결 코멘트를 직접 읽고 해결 표시하는 흐름을 병행 검증합니다.
-3. **인앱 질의·다른 에이전트 (후속):** 대상별 공식 SDK/CLI/API가 지원하는 범위에서 추가합니다. 기존 세션을 이어갈 수 없으면 새 대화임을 표시하고, 직접 연결이 안 되면 복사·첨부로 돌아갑니다. 화면 자동 입력은 기본 방식으로 쓰지 않습니다.
+1. **복사·파일 내보내기 (구현 완료):** Claude Code, GPT/Codex, Antigravity, Grok Build 등 어느 쪽이든 사용자가 세션을 직접 선택해 붙여 넣거나 첨부할 수 있습니다.
+2. **로컬 MCP 서버 (`stdio`) + Orca / Claude Code 원클릭 전송 (구현 완료):**
+   - **로컬 MCP (`packages/mcp`):** 외부 네트워크 포트를 열지 않는 `stdio` 파이프 전용 로컬 MCP 서버입니다. 에이전트(Antigravity·Claude Code·Codex 등)가 `list_review_sessions`, `get_review_comments`, `get_comment_capture`(PNG 이미지 직접 반환), `resolve_comment` 도구로 코멘트를 읽고 해결 표시할 수 있습니다. 앱의 `첫 실행 안내 및 설정`에서 **MCP 설정 복사** 버튼으로 JSON을 바로 복사할 수 있습니다.
+   - **원클릭 전송:** 드로어의 `검토 묶음 내보내기` 화면에서 실행 중인 **Orca 에이전트(채팅/터미널)** 또는 **Claude Code (`--resume` / 새 대화 명시)** 로 묶음을 바로 전달합니다. 전송에 실패하면 번들 폴더 경로를 클립보드에 자동 복사해 폴백합니다.
+3. **인앱 질의·추가 어댑터 (후속):** 대상별 공식 SDK/CLI/API가 지원하는 범위에서 확장하며, 화면 자동 입력은 기본 방식으로 쓰지 않습니다.
 
 ## 프로젝트 구조 및 빠른 시작
 
 ```text
 html-review-bridge/
 ├── packages/core/       # 공유 타입, 4계층 앵커·보수적 재매칭 엔진, 절대 경로 Sanitizer, Markdown/JSON 내보내기
-├── apps/desktop/        # Electron 트레이 허브, 활성 디스플레이 투명 오버레이, 로컬 OCR, Native Messaging 호스트, React HUD
+├── packages/mcp/        # 외부 포트 미개방 로컬 stdio MCP 서버 (세션/코멘트/PNG 캡처 조회·해결 표시)
+├── apps/desktop/        # Electron 트레이 허브, 활성 디스플레이 투명 오버레이, 로컬 OCR, Orca/Claude 브리지, React HUD
 ├── apps/extension/      # 선택 설치용 Chrome/Edge Manifest V3 DOM 부스터 (Isolated World + Closed Shadow DOM)
 ├── fixtures/            # 가짜 데이터 한국어 보고서형·슬라이드형 테스트 HTML 2종 (실제 채용 자료 미포함)
 ├── docs/                # 상세 기획 문서 및 인터랙티브 디자인 시안
 └── assets/              # 브랜드 심볼, 히어로 배너, 서비스 소개 GIF
 ```
 
-### 개발 환경 실행
+### 일반 사용자 설치 (GitHub Releases)
+
+- [GitHub Releases](https://github.com/roydude/html-review-bridge/releases)에서 OS에 맞는 설치 파일(macOS `.dmg`, Windows `.exe`, 선택 확장 `.zip`)을 내려받아 설치합니다.
+- 버전 태그(`v0.1.0` 등)를 푸시하면 `.github/workflows/release.yml`이 macOS/Windows 설치 파일과 확장 묶음을 자동 빌드해 Releases에 업로드합니다.
+
+### 개발 환경 실행 및 macOS 로컬 설치
 
 ```bash
 # 1. 의존성 설치
 pnpm install
 
-# 2. 전체 워크스페이스 빌드 (core + extension + desktop)
+# 2. 전체 워크스페이스 빌드 (core + mcp + extension + desktop)
 pnpm build
 
 # 3. 타입체크 및 단위·통합 테스트 실행
 pnpm typecheck
 pnpm test
 
-# 4. 데스크톱 트레이 앱 실행
-pnpm dev:desktop
+# 4. macOS 앱 패키징 및 ~/Applications 설치
+pnpm install:mac
 ```
 
 ### 선택 Chrome/Edge DOM 부스터 불러오기

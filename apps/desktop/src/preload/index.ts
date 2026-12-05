@@ -21,6 +21,21 @@ contextBridge.exposeInMainWorld('hrb', {
   previewExport: (options?: ExportOptions) => ipcRenderer.invoke('hrb:preview-export', options),
   exportFolder: (options?: ExportOptions) => ipcRenderer.invoke('hrb:export-folder', options),
   exportZip: (options?: ExportOptions) => ipcRenderer.invoke('hrb:export-zip', options),
+  listOrcaAgents: () => ipcRenderer.invoke('hrb:list-orca-agents'),
+  pickProjectDir: () => ipcRenderer.invoke('hrb:pick-project-dir'),
+  sendToOrca: (payload: {
+    orcaSessionId: string;
+    kind: 'chat' | 'terminal';
+    options?: ExportOptions;
+    customNote?: string;
+  }) => ipcRenderer.invoke('hrb:send-to-orca', payload),
+  sendToClaude: (payload: {
+    projectPath: string;
+    sessionId?: string;
+    options?: ExportOptions;
+    customNote?: string;
+  }) => ipcRenderer.invoke('hrb:send-to-claude', payload),
+  getMcpConfig: () => ipcRenderer.invoke('hrb:get-mcp-config'),
   copyText: (text: string) => ipcRenderer.invoke('hrb:copy-text', text),
   updateSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke('hrb:update-settings', patch),
   openScreenPermissionSettings: () => ipcRenderer.invoke('hrb:open-screen-permission-settings'),

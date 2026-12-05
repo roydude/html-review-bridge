@@ -4,12 +4,13 @@
   "private": true,
   "description": "Ambient macOS & Windows tray utility and optional Chrome/Edge DOM booster for reviewing local HTML and handing off structured context to AI agents.",
   "scripts": {
-    "build": "pnpm --filter @html-review-bridge/core build && pnpm --filter @html-review-bridge/extension build && pnpm --filter @html-review-bridge/desktop build",
+    "build": "pnpm --filter @html-review-bridge/core build && pnpm --filter @html-review-bridge/mcp build && pnpm --filter @html-review-bridge/extension build && pnpm --filter @html-review-bridge/desktop build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "dev:desktop": "pnpm --filter @html-review-bridge/desktop dev",
     "build:extension": "pnpm --filter @html-review-bridge/extension build",
-    "build:desktop": "pnpm --filter @html-review-bridge/desktop build"
+    "build:desktop": "pnpm --filter @html-review-bridge/desktop build",
+    "install:mac": "pnpm build && node apps/desktop/scripts/package-mac.mjs --install"
   },
   "devDependencies": {
     "typescript": "^5.7.3",

@@ -7,6 +7,7 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 mkdirSync(path.join(dir, 'dist/main'), { recursive: true });
 mkdirSync(path.join(dir, 'dist/preload'), { recursive: true });
 mkdirSync(path.join(dir, 'dist/native-host'), { recursive: true });
+mkdirSync(path.join(dir, 'dist/mcp'), { recursive: true });
 
 const shared = {
   bundle: true,
@@ -35,7 +36,15 @@ await Promise.all([
     outfile: path.join(dir, 'dist/native-host/host.cjs'),
     format: 'cjs',
     banner: { js: '#!/usr/bin/env node' }
+  }),
+  build({
+    bundle: true,
+    platform: 'node',
+    target: 'node22',
+    entryPoints: [path.resolve(dir, '../../packages/mcp/src/cli.ts')],
+    outfile: path.join(dir, 'dist/mcp/server.cjs'),
+    format: 'cjs'
   })
 ]);
 
-console.log('Built desktop main, preload, and native-host bundles');
+console.log('Built desktop main, preload, native-host, and local stdio MCP server bundles');
