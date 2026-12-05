@@ -77,7 +77,7 @@ html-review-bridge/
 ### End-User Install (GitHub Releases)
 
 - Download the installer for your OS from [GitHub Releases](https://github.com/roydude/html-review-bridge/releases) (macOS `.dmg`, Windows `.exe`, and optional Chrome/Edge extension `.zip`).
-- Pushing a version tag (e.g., `v0.1.0`) triggers `.github/workflows/release.yml` to build and publish release artifacts automatically.
+- Pushing a version tag (e.g., `v1.0.0`) triggers `.github/workflows/release.yml` to build and publish release artifacts automatically.
 
 ### Build from Source & Local macOS Install
 

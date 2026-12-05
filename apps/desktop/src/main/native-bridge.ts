@@ -98,7 +98,7 @@ export class NativeBridgeServer {
           carry = rest;
           for (const msg of messages) {
             if (msg.type === 'ping') {
-              this.sendToSocket(socket, { type: 'pong', version: '0.1.0', desktopReady: true });
+              this.sendToSocket(socket, { type: 'pong', version: '1.0.0', desktopReady: true });
             } else if (msg.type === 'tab_focus_state') {
               this.lastTabFocus = {
                 active: msg.active,

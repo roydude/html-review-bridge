@@ -38,7 +38,7 @@ writeFileSync(
     {
       name: 'html-review-bridge',
       productName: 'HTML Review Bridge',
-      version: '0.1.0',
+      version: '1.0.0',
       type: 'module',
       main: './dist/main/index.js'
     },
@@ -112,8 +112,8 @@ setPlist('CFBundleName', 'HTML Review Bridge');
 setPlist('CFBundleDisplayName', 'HTML Review Bridge');
 setPlist('CFBundleIdentifier', 'com.htmlreviewbridge.app');
 setPlist('CFBundleIconFile', 'icon.icns');
-setPlist('CFBundleShortVersionString', '0.1.0');
-setPlist('NSScreenCaptureUsageDescription', '화면 오버레이에서 검토 영역을 캡처하고 오프라인 로컬 OCR을 수행하기 위해 화면 녹화 권한이 필요합니다.');
+setPlist('CFBundleShortVersionString', '1.0.0');
+setPlist('NSScreenCaptureUsageDescription', 'HTML Review Bridge needs Screen Recording permission to capture selected review areas and run offline local OCR.');
 
 execFileSync('codesign', ['--force', '--deep', '--sign', '-', outApp], { stdio: 'inherit' });
 console.log(`Packaged: ${outApp}`);

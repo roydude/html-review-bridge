@@ -4,8 +4,8 @@ build/
 release/
 generated-images/
 screenshot/
+blog/
 .DS_Store
 *.log
 coverage/
 .vite/
-screenshot/
