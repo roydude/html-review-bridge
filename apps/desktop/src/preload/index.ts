@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('hrb', {
   copyText: (text: string) => ipcRenderer.invoke('hrb:copy-text', text),
   updateSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke('hrb:update-settings', patch),
   openScreenPermissionSettings: () => ipcRenderer.invoke('hrb:open-screen-permission-settings'),
+  openExtensionFolder: () => ipcRenderer.invoke('hrb:open-extension-folder'),
   triggerAnnotate: () => ipcRenderer.invoke('hrb:trigger-annotate'),
   setHubExpanded: (expanded: boolean) => ipcRenderer.invoke('hrb:set-hub-expanded', expanded),
   minimizeHubToTray: () => ipcRenderer.invoke('hrb:minimize-hub-to-tray'),

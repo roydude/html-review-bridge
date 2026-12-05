@@ -153,7 +153,7 @@ import {
       <span class="pill-count" id="pillCount">0</span>
       <span id="pillLabel">코멘트</span>
       <button class="btn" id="pillCopyBtn" type="button">전체 복사</button>
-      <button class="btn coral" id="pillToggleBtn" type="button">주석</button>
+      <button class="btn coral" id="pillToggleBtn" type="button">코멘트</button>
     </div>
   `;
   shadow.appendChild(root);
@@ -226,7 +226,7 @@ import {
     if (passthrough) {
       capsuleBadge.className = 'badge passthrough';
       capsuleBadge.textContent = '페이지 조작 (패스스루)';
-      capsuleGuide.textContent = 'Alt/Option을 놓으면 주석 모드로 복귀합니다';
+      capsuleGuide.textContent = 'Alt/Option을 놓으면 코멘트 모드로 복귀합니다';
     } else {
       capsuleBadge.className = 'badge';
       capsuleBadge.textContent = 'DOM 정밀 모드';
@@ -511,7 +511,7 @@ import {
         Math.max(12, Math.abs(dy))
       );
       pendingDraft = { targetType: 'area', element: hoveredEl, rect };
-      openComposer(rect.right, rect.top, `영역 주석 (${Math.round(rect.width)}x${Math.round(rect.height)})`);
+      openComposer(rect.right, rect.top, `영역 코멘트 (${Math.round(rect.width)}x${Math.round(rect.height)})`);
     } else if (hoveredEl) {
       const rect = hoveredEl.getBoundingClientRect();
       const preview = normalizeWhitespace(hoveredEl.textContent || '').slice(0, 40);

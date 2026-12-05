@@ -74,6 +74,8 @@ html, body, #root {
   padding: 6px 11px;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .btn:hover { background: var(--hud-chip-hover); }
 .btn-coral { background: var(--coral); border-color: transparent; color: #fff; font-weight: 600; }
@@ -88,6 +90,8 @@ html, body, #root {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 650;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .badge-cobalt { background: var(--cobalt-soft); color: var(--cobalt); }
 .badge-coral { background: var(--coral-soft); color: var(--coral); }

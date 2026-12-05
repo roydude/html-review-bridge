@@ -60,6 +60,13 @@ for (const trayFile of ['trayTemplate.png', 'trayTemplate@2x.png']) {
   }
 }
 
+const extDistDir = path.resolve(desktopDir, '../extension/dist');
+if (existsSync(extDistDir)) {
+  const extOutDir = path.join(resourcesDir, 'extension');
+  mkdirSync(extOutDir, { recursive: true });
+  execFileSync('ditto', [extDistDir, extOutDir], { stdio: 'ignore' });
+}
+
 // Pre-compile native Apple Vision OCR helper so offline Korean/English OCR runs in <150ms
 try {
   const ocrSrc = path.join(os.tmpdir(), 'hrb-vision-ocr-build.swift');
