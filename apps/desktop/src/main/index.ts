@@ -115,7 +115,17 @@ function createTrayIcon(): Electron.NativeImage {
   return img;
 }
 
-function showOrUpdateHub(): void {
+function resizeHubWindow(expanded: boolean): void {
+  if (!hubWindow || hubWindow.isDestroyed()) return;
+  const display = screen.getPrimaryDisplay();
+  const width = expanded ? 440 : 390;
+  const height = expanded ? 660 : 76;
+  const x = display.workArea.x + display.workArea.width - width - 18;
+  const y = display.workArea.y + display.workArea.height - height - 18;
+  hubWindow.setBounds({ x, y, width, height }, false);
+}
+
+function showOrUpdateHub(expanded = true): void {
   if (hubWindow && !hubWindow.isDestroyed()) {
     hubWindow.webContents.send('hrb:state-updated');
     hubWindow.showInactive();
@@ -123,8 +133,8 @@ function showOrUpdateHub(): void {
   }
 
   const display = screen.getPrimaryDisplay();
-  const width = 440;
-  const height = 660;
+  const width = expanded ? 440 : 390;
+  const height = expanded ? 660 : 76;
   hubWindow = new BrowserWindow({
     x: display.workArea.x + display.workArea.width - width - 18,
     y: display.workArea.y + display.workArea.height - height - 18,
@@ -157,8 +167,8 @@ function openOnboardingWindow(): void {
     return;
   }
   onboardWindow = new BrowserWindow({
-    width: 600,
-    height: 520,
+    width: 650,
+    height: 450,
     title: 'HTML Review Bridge',
     resizable: false,
     webPreferences: {
@@ -189,14 +199,7 @@ async function triggerAnnotationMode(): Promise<void> {
     return;
   }
 
-  const perm = getScreenPermissionStatus();
-  if (perm === 'denied') {
-    openOnboardingWindow();
-    return;
-  }
-
   const snapshot = await captureActiveDisplaySnapshot();
-  if (!snapshot) return;
   currentSnapshot = snapshot;
 
   overlayWindow = createOverlayWindow(PRELOAD_PATH, RENDERER_URL, snapshot.displayBounds);
@@ -220,10 +223,23 @@ function registerConfiguredShortcut(accelerator: string): boolean {
 function setupTray(): void {
   tray = new Tray(createTrayIcon());
   tray.setToolTip('HTML Review Bridge');
+  const formatMenuShortcut = (acc: string) =>
+    acc
+      .split('+')
+      .map((p) => {
+        const l = p.trim().toLowerCase();
+        if (l === 'commandorcontrol' || l === 'cmdorctrl') return process.platform === 'darwin' ? '⌘ Command' : 'Ctrl';
+        if (l === 'command' || l === 'cmd') return '⌘ Command';
+        if (l === 'shift') return process.platform === 'darwin' ? '⇧ Shift' : 'Shift';
+        if (l === 'alt' || l === 'option') return process.platform === 'darwin' ? '⌥ Option' : 'Alt';
+        return p.trim();
+      })
+      .join(' + ');
+
   const rebuildMenu = () => {
     const settings = store.getSettings();
     const menu = Menu.buildFromTemplate([
-      { label: `주석 시작 (${settings.shortcut})`, click: () => void triggerAnnotationMode() },
+      { label: `주석 시작 (${formatMenuShortcut(settings.shortcut)})`, click: () => void triggerAnnotationMode() },
       { label: '검토 패널 열기', click: () => showOrUpdateHub() },
       { type: 'separator' },
       { label: '첫 실행 안내 및 설정', click: () => openOnboardingWindow() },
@@ -268,11 +284,26 @@ function registerIpcHandlers(): void {
       const cropped = cropSnapshotWithContext(currentSnapshot, payload.selectionRect);
 
       const commentId = `c_${Date.now()}`;
-      const pngName = store.saveCapturePng(session.id, commentId, cropped.pngBuffer);
-      const pngFullPath = store.resolveCapturePath(session.id, pngName);
+      let capture: { contextPngPath: string; width: number; height: number } | null = null;
+      let ocr: { text: string; engine: 'macos-vision' | 'windows-ocr' | 'none'; confidence: number | null } = {
+        text: '',
+        engine: 'none',
+        confidence: null
+      };
 
-      const settings = store.getSettings();
-      const ocr = settings.ocrEnabled ? await runLocalOcr(pngFullPath) : { text: '', engine: 'none' as const, confidence: null };
+      if (cropped.pngBuffer) {
+        const pngName = store.saveCapturePng(session.id, commentId, cropped.pngBuffer);
+        const pngFullPath = store.resolveCapturePath(session.id, pngName);
+        capture = {
+          contextPngPath: pngName,
+          width: cropped.width,
+          height: cropped.height
+        };
+        const settings = store.getSettings();
+        if (settings.ocrEnabled) {
+          ocr = await runLocalOcr(pngFullPath);
+        }
+      }
 
       const record = store.addComment(session.id, {
         id: commentId,
@@ -291,11 +322,7 @@ function registerIpcHandlers(): void {
           highlightNormalizedRect: cropped.highlightNormalizedRect,
           ocr
         },
-        capture: {
-          contextPngPath: pngName,
-          width: cropped.width,
-          height: cropped.height
-        }
+        capture
       });
 
       if (!payload.continueAnnotating) {
@@ -406,7 +433,14 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('hrb:trigger-annotate', () => triggerAnnotationMode());
-  ipcMain.handle('hrb:hide-onboarding', () => onboardWindow?.close());
+  ipcMain.handle('hrb:set-hub-expanded', (_evt, expanded: boolean) => {
+    resizeHubWindow(expanded);
+    return true;
+  });
+  ipcMain.handle('hrb:hide-onboarding', () => {
+    onboardWindow?.close();
+    showOrUpdateHub(false);
+  });
 }
 
 app.whenReady().then(() => {

@@ -9,6 +9,54 @@ const TAGS: Array<{ value: CommentTag; label: string }> = [
   { value: 'question', label: '질문' }
 ];
 
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
+
+function parseShortcutTokens(accelerator: string): string[] {
+  return accelerator
+    .split('+')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const lower = part.toLowerCase();
+      if (lower === 'commandorcontrol' || lower === 'cmdorctrl') return IS_MAC ? '⌘ Command' : 'Ctrl';
+      if (lower === 'command' || lower === 'cmd' || lower === 'meta') return '⌘ Command';
+      if (lower === 'control' || lower === 'ctrl') return 'Ctrl';
+      if (lower === 'shift') return IS_MAC ? '⇧ Shift' : 'Shift';
+      if (lower === 'alt' || lower === 'option') return IS_MAC ? '⌥ Option' : 'Alt';
+      if (lower === 'space') return 'Space';
+      return part.length === 1 ? part.toUpperCase() : part;
+    });
+}
+
+function formatShortcutLabel(accelerator: string): string {
+  return parseShortcutTokens(accelerator).join(' + ');
+}
+
+function formatPermissionKo(status?: DesktopState['screenPermission']): { label: string; cls: string } {
+  if (status === 'granted') return { label: '허용', cls: 'badge-emerald' };
+  if (status === 'denied') return { label: '거부', cls: 'badge-coral' };
+  if (status === 'not-determined') return { label: '미설정', cls: 'badge-amber' };
+  return { label: '확인 중', cls: 'badge-cobalt' };
+}
+
+function eventToAccelerator(e: React.KeyboardEvent): string | null {
+  const modifiers: string[] = [];
+  if (e.metaKey && IS_MAC) modifiers.push('Command');
+  else if (e.ctrlKey) modifiers.push('Control');
+  if (e.metaKey && !IS_MAC) modifiers.push('Super');
+  if (e.altKey) modifiers.push('Alt');
+  if (e.shiftKey) modifiers.push('Shift');
+
+  const rawKey = e.key;
+  if (['Meta', 'Control', 'Shift', 'Alt'].includes(rawKey)) return null;
+  if (modifiers.length === 0) return null;
+
+  let keyName = rawKey;
+  if (rawKey === ' ') keyName = 'Space';
+  else if (rawKey.length === 1) keyName = rawKey.toUpperCase();
+  return [...modifiers, keyName].join('+');
+}
+
 function OverlayView() {
   const [snapshot, setSnapshot] = useState<SnapshotPayload | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
@@ -83,11 +131,22 @@ function OverlayView() {
         setComposerOpen(true);
       }}
     >
-      {snapshot && <img className="overlay-bg" src={snapshot.dataUrl} alt="화면 스냅샷" draggable={false} />}
+      {snapshot?.dataUrl && <img className="overlay-bg" src={snapshot.dataUrl} alt="화면 스냅샷" draggable={false} />}
 
       <div className="overlay-capsule glass-surface">
-        <span className="badge badge-coral">화면 캡처 모드 · DOM 없음</span>
+        <span className="badge badge-coral">화면 캡처 모드</span>
         <span>영역을 드래그하거나 클릭해 코멘트를 남기세요 (Esc 종료)</span>
+        {snapshot && !snapshot.dataUrl && (
+          <button
+            type="button"
+            className="btn btn-cobalt"
+            style={{ padding: '3px 9px', fontSize: 11 }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => void window.hrb.openScreenPermissionSettings()}
+          >
+            화면 녹화 권한 허용
+          </button>
+        )}
       </div>
 
       {selection && (
@@ -106,7 +165,7 @@ function OverlayView() {
           className="composer-card glass-surface"
           style={{
             left: Math.min(Math.max(16, selection.x + selection.width + 12), window.innerWidth - 356),
-            top: Math.min(Math.max(60, selection.y), window.innerHeight - 230)
+            top: Math.min(Math.max(112, selection.y), window.innerHeight - 230)
           }}
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -163,11 +222,16 @@ function OverlayView() {
 
 function FloatingHub() {
   const [state, setState] = useState<DesktopState | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'open' | 'needs_reconfirm' | 'resolved'>('all');
   const [exportPreview, setExportPreview] = useState<ExportBundle | null>(null);
   const [excludeAbs, setExcludeAbs] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const toggleDrawer = (next: boolean) => {
+    setDrawerOpen(next);
+    void window.hrb.setHubExpanded(next);
+  };
 
   const reload = async () => {
     const next = await window.hrb.getState();
@@ -177,6 +241,7 @@ function FloatingHub() {
   };
 
   useEffect(() => {
+    void window.hrb.setHubExpanded(false);
     void reload();
     return window.hrb.onStateUpdated(() => void reload());
   }, []);
@@ -313,7 +378,7 @@ function FloatingHub() {
               <div className="drawer-list">
                 {filtered.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--hud-text-3)', fontSize: 12 }}>
-                    코멘트가 없습니다. 단축키({state?.settings.shortcut})로 주석을 시작하세요.
+                    코멘트가 없습니다. 단축키({state?.settings.shortcut ? formatShortcutLabel(state.settings.shortcut) : '⌘ Command + ⇧ Shift + A'})로 주석을 시작하세요.
                   </div>
                 ) : (
                   filtered.map((c) => (
@@ -413,7 +478,7 @@ function FloatingHub() {
         <button type="button" className="btn" onClick={() => void window.hrb.triggerAnnotate()}>
           주석
         </button>
-        <button type="button" className="btn btn-coral" onClick={() => setDrawerOpen((v) => !v)}>
+        <button type="button" className="btn btn-coral" onClick={() => toggleDrawer(!drawerOpen)}>
           {drawerOpen ? '접기' : '열기'}
         </button>
       </div>
@@ -424,6 +489,7 @@ function FloatingHub() {
 function OnboardingView() {
   const [state, setState] = useState<DesktopState | null>(null);
   const [shortcut, setShortcut] = useState('CommandOrControl+Shift+A');
+  const [recording, setRecording] = useState(false);
 
   useEffect(() => {
     void window.hrb.getState().then((s) => {
@@ -433,28 +499,57 @@ function OnboardingView() {
     });
   }, []);
 
+  const permInfo = formatPermissionKo(state?.screenPermission);
+  const tokens = parseShortcutTokens(shortcut);
+
   return (
     <div className="onboard-root">
-      <div>
-        <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>HTML Review Bridge 시작하기</h2>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--hud-text-2)', lineHeight: 1.55 }}>
-          HTML 기본 실행 앱을 바꿀 필요가 없습니다. 평소 쓰던 브라우저에서 문서를 보다가 단축키로 바로 코멘트를 남기세요.
-        </p>
-      </div>
+      <p style={{ margin: 0, fontSize: 13, color: 'var(--hud-text-2)', lineHeight: 1.55 }}>
+        HTML 기본 실행 앱을 바꿀 필요가 없습니다. 평소 쓰던 브라우저에서 문서를 보다가 단축키로 바로 코멘트를 남기세요.
+      </p>
 
       <div className="onboard-card">
-        <div>
+        <div style={{ minWidth: 0 }}>
           <strong style={{ fontSize: 13 }}>1. 주석 호출 단축키</strong>
           <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
             상태: {state?.shortcutRegistered ? '등록됨' : '등록 실패 — 다른 조합을 지정하세요'}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <input
-            value={shortcut}
-            onChange={(e) => setShortcut(e.target.value)}
-            style={{ width: 170, padding: '5px 8px', borderRadius: 8, border: '1px solid var(--hud-border)' }}
-          />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+          <div
+            role="button"
+            tabIndex={0}
+            className={`shortcut-box ${recording ? 'recording' : ''}`}
+            title="클릭한 뒤 원하는 단축키 조합을 누르세요"
+            onClick={() => setRecording(true)}
+            onBlur={() => setRecording(false)}
+            onKeyDown={(e) => {
+              if (!recording) return;
+              e.preventDefault();
+              if (e.key === 'Escape') {
+                setRecording(false);
+                return;
+              }
+              const next = eventToAccelerator(e);
+              if (next) {
+                setShortcut(next);
+                setRecording(false);
+              }
+            }}
+          >
+            {recording ? (
+              <span style={{ fontSize: 12, color: 'var(--cobalt)', fontWeight: 550 }}>
+                원하는 키 조합을 누르세요...
+              </span>
+            ) : (
+              tokens.map((tok, i) => (
+                <React.Fragment key={`${tok}-${i}`}>
+                  {i > 0 && <span className="key-plus">+</span>}
+                  <span className="keycap">{tok}</span>
+                </React.Fragment>
+              ))
+            )}
+          </div>
           <button
             type="button"
             className="btn btn-cobalt"
@@ -470,9 +565,10 @@ function OnboardingView() {
 
       <div className="onboard-card">
         <div>
-          <strong style={{ fontSize: 13 }}>2. 화면 캡처 권한 (macOS 최초 1회)</strong>
-          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
-            현재 상태: {state?.screenPermission ?? '확인 중'}
+          <strong style={{ fontSize: 13 }}>2. 화면 캡처 권한 (최초 1회)</strong>
+          <p style={{ margin: '5px 0 0', fontSize: 12, color: 'var(--hud-text-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>현재 상태:</span>
+            <span className={`badge ${permInfo.cls}`}>{permInfo.label}</span>
           </p>
         </div>
         <button type="button" className="btn" onClick={() => void window.hrb.openScreenPermissionSettings()}>
@@ -492,8 +588,7 @@ function OnboardingView() {
         </span>
       </div>
 
-      <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 11.5, color: 'var(--hud-text-3)' }}>닫으면 메뉴 막대/트레이에 조용히 상주합니다</span>
+      <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
         <button type="button" className="btn btn-coral" onClick={() => void window.hrb.hideOnboarding()}>
           트레이로 숨기기
         </button>

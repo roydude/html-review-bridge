@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('hrb', {
   updateSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke('hrb:update-settings', patch),
   openScreenPermissionSettings: () => ipcRenderer.invoke('hrb:open-screen-permission-settings'),
   triggerAnnotate: () => ipcRenderer.invoke('hrb:trigger-annotate'),
+  setHubExpanded: (expanded: boolean) => ipcRenderer.invoke('hrb:set-hub-expanded', expanded),
   hideOnboarding: () => ipcRenderer.invoke('hrb:hide-onboarding'),
   onStateUpdated: (cb: () => void) => {
     const listener = () => cb();
