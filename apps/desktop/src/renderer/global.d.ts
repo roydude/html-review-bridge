@@ -68,6 +68,7 @@ declare global {
         agents: Array<{
           orcaSessionId: string;
           kind: 'chat' | 'terminal';
+          terminalHandle?: string | null;
           agent: string;
           state: string;
           repo: string;
@@ -81,6 +82,7 @@ declare global {
       sendToOrca: (payload: {
         orcaSessionId: string;
         kind: 'chat' | 'terminal';
+        terminalHandle?: string | null;
         options?: ExportOptions;
         customNote?: string;
         autoResolve?: boolean;

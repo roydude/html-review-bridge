@@ -53,6 +53,13 @@ if (existsSync(iconSrc)) {
   copyFileSync(iconSrc, path.join(resourcesDir, 'electron.icns'));
 }
 
+for (const trayFile of ['trayTemplate.png', 'trayTemplate@2x.png']) {
+  const src = path.join(desktopDir, 'resources', trayFile);
+  if (existsSync(src)) {
+    copyFileSync(src, path.join(resourcesDir, trayFile));
+  }
+}
+
 // Pre-compile native Apple Vision OCR helper so offline Korean/English OCR runs in <150ms
 try {
   const ocrSrc = path.join(os.tmpdir(), 'hrb-vision-ocr-build.swift');
