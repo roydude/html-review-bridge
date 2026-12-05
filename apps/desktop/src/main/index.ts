@@ -444,14 +444,23 @@ function registerIpcHandlers(): void {
     return ok;
   });
 
-  ipcMain.handle('hrb:copy-all-markdown', (_evt, options?: ExportOptions) => {
+  ipcMain.handle('hrb:copy-all-markdown', (_evt, payload?: { options?: ExportOptions; autoResolve?: boolean } | ExportOptions) => {
     const active = store.getActiveSession();
     if (!active) return { ok: false };
+    const isWrapped = payload && typeof payload === 'object' && ('options' in payload || 'autoResolve' in payload);
+    const options = isWrapped ? (payload as { options?: ExportOptions }).options : (payload as ExportOptions | undefined);
+    const autoResolve = isWrapped
+      ? ((payload as { autoResolve?: boolean }).autoResolve ?? store.getSettings().autoResolveOnSend)
+      : store.getSettings().autoResolveOnSend;
+
     const exported = exportBundleToFolder(store, active.id, undefined, options, true);
     const bundle = buildExportBundle(active, store.getComments(active.id), options);
     const withBundleDir = `${bundle.reviewMd}\n---\n- **첨부 캡처 묶음 폴더:** \`${exported.outputDir}\`\n`;
     clipboard.writeText(withBundleDir);
-    hubWindow?.webContents.send('hrb:state-updated');
+    if (autoResolve && exported.includedCommentIds.length > 0) {
+      store.resolveComments(exported.includedCommentIds);
+    }
+    notifyHubUpdated();
     return { ok: true, reviewMd: withBundleDir, count: bundle.includedComments.length, outputDir: exported.outputDir };
   });
 
@@ -467,7 +476,10 @@ function registerIpcHandlers(): void {
       store.getSettings().excludeAbsolutePaths
     );
     clipboard.writeText(exported.markdown);
-    hubWindow?.webContents.send('hrb:state-updated');
+    if (store.getSettings().autoResolveOnSend) {
+      store.resolveComments([comment.id]);
+    }
+    notifyHubUpdated();
     return { ok: true, hasImage: Boolean(exported.imagePath), outputDir: exported.outputDir };
   });
 
