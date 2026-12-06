@@ -17,7 +17,7 @@ Verification-first visual QA workflow and major Floating HUD & composer ergonomi
 - **Draggable Capture Popover:** Grab the top handle bar of the screen-capture comment popover to move it out of the way of whatever you're inspecting.
 - **Streamlined Toolbar & Official-Icon Delivery Panel:**
   - Far-left `RefreshCw` button starts a fresh session; far-right accented `MessageSquarePlus` button lets you drop capture-free comments immediately.
-  - Delivery tabs feature the official Orca & Claude brand icons (plus Copy & Save) with instant hover tooltips, per-option tooltips on `After delivery`, and an optional **Additional Instructions** textarea wired into Orca, Claude Code, and `review.md`.
+  - Delivery tabs feature the official Orca & Claude brand icons (plus Copy & Save) with instant hover tooltips, custom-padded agent dropdown remembering the last selected Orca terminal/chat by default, right-aligned tooltips on `After delivery`, and an optional **Additional Instructions** textarea wired into Orca, Claude Code, and `review.md`.
 - **MCP `mark_ready_for_verify` Tool:** Agents connected over local `stdio` MCP can flag items ready for human visual verification with a concise `agentNote` shown on the card, plus English-default MCP tool responses.
 
 ## [v1.0.0] - 2026-12-05

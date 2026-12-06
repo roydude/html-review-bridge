@@ -33,6 +33,7 @@ export interface DesktopSettings {
   hubMode: HubMode;
   postSendAction: PostSendAction;
   submitKey: SubmitKeyMode;
+  lastOrcaSessionId?: string | null;
   ocrEnabled: boolean;
   excludeAbsolutePaths: boolean;
   exportRootDir: string;
@@ -63,6 +64,7 @@ function createDefaultState(dataDir: string): PersistedState {
       hubMode: 'floating',
       postSendAction: 'verify',
       submitKey: 'enter',
+      lastOrcaSessionId: null,
       ocrEnabled: true,
       excludeAbsolutePaths: true,
       exportRootDir: path.join(dataDir, 'exports'),
