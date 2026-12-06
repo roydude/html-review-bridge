@@ -24,6 +24,7 @@ export interface ExportedBundleRecord {
 
 export type HubMode = 'floating' | 'docked-right';
 export type PostSendAction = 'verify' | 'resolve' | 'keep';
+export type SubmitKeyMode = 'enter' | 'mod_enter';
 
 export interface DesktopSettings {
   shortcut: string;
@@ -31,6 +32,7 @@ export interface DesktopSettings {
   language: AppLanguage;
   hubMode: HubMode;
   postSendAction: PostSendAction;
+  submitKey: SubmitKeyMode;
   ocrEnabled: boolean;
   excludeAbsolutePaths: boolean;
   exportRootDir: string;
@@ -60,6 +62,7 @@ function createDefaultState(dataDir: string): PersistedState {
       language: 'en',
       hubMode: 'floating',
       postSendAction: 'verify',
+      submitKey: 'enter',
       ocrEnabled: true,
       excludeAbsolutePaths: true,
       exportRootDir: path.join(dataDir, 'exports'),

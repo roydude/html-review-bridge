@@ -42,7 +42,7 @@ import {
   getScreenPermissionStatus,
   type ActiveSnapshot
 } from './overlay.js';
-import { ReviewStore, type HubMode, type PostSendAction } from './store.js';
+import { ReviewStore, type HubMode, type PostSendAction, type SubmitKeyMode } from './store.js';
 import { DocumentWatcher } from './watcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -132,13 +132,17 @@ function createTrayIcon(): Electron.NativeImage {
   return nativeImage.createEmpty();
 }
 
-const HUB_FLOATING_COLLAPSED = { width: 266, height: 92 };
-const HUB_FLOATING_EXPANDED = { width: 448, height: 676 };
-const HUB_DOCKED_COLLAPSED = { width: 58, height: 186 };
-const HUB_DOCKED_EXPANDED_WIDTH = 452;
+const HUB_FLOATING_COLLAPSED = { width: 284, height: 116 };
+const HUB_FLOATING_EXPANDED = { width: 472, height: 696 };
+const HUB_DOCKED_COLLAPSED = { width: 224, height: 248 };
+const HUB_DOCKED_EXPANDED_WIDTH = 476;
 
 let hubExpandedState = false;
-let suppressEdgeSnap = false;
+let hubDragState: {
+  active: boolean;
+  offsetX: number;
+  offsetY: number;
+} = { active: false, offsetX: 0, offsetY: 0 };
 
 function saveDataUrlsAsAttachments(
   sessionId: string,
@@ -223,22 +227,22 @@ function layoutHubWindow(expanded: boolean, modeOverride?: HubMode): void {
   const display = screen.getDisplayMatching(cur);
   const wa = display.workArea;
 
-  suppressEdgeSnap = true;
+  hubWindow.setMovable(false);
   if (mode === 'docked-right') {
     if (expanded) {
-      const h = Math.min(760, Math.max(540, wa.height - 24));
+      const h = Math.min(770, Math.max(560, wa.height - 20));
       const x = wa.x + wa.width - HUB_DOCKED_EXPANDED_WIDTH;
       const y = wa.y + Math.round((wa.height - h) / 2);
-      hubWindow.setMovable(false);
+      hubWindow.setIgnoreMouseEvents(false);
       hubWindow.setBounds({ x: Math.round(x), y: Math.round(y), width: HUB_DOCKED_EXPANDED_WIDTH, height: Math.round(h) }, false);
     } else {
       const x = wa.x + wa.width - HUB_DOCKED_COLLAPSED.width;
       const centerY = cur.y + Math.round(cur.height / 2);
       const y = Math.min(
-        Math.max(wa.y + 32, centerY - Math.round(HUB_DOCKED_COLLAPSED.height / 2)),
-        wa.y + wa.height - HUB_DOCKED_COLLAPSED.height - 32
+        Math.max(wa.y + 8, centerY - Math.round(HUB_DOCKED_COLLAPSED.height / 2)),
+        wa.y + wa.height - HUB_DOCKED_COLLAPSED.height - 8
       );
-      hubWindow.setMovable(false);
+      hubWindow.setIgnoreMouseEvents(true, { forward: true });
       hubWindow.setBounds(
         { x: Math.round(x), y: Math.round(y), width: HUB_DOCKED_COLLAPSED.width, height: HUB_DOCKED_COLLAPSED.height },
         false
@@ -246,16 +250,17 @@ function layoutHubWindow(expanded: boolean, modeOverride?: HubMode): void {
     }
   } else {
     const target = expanded ? HUB_FLOATING_EXPANDED : HUB_FLOATING_COLLAPSED;
-    hubWindow.setMovable(true);
     const anchorRight = cur.x + cur.width;
     const anchorBottom = cur.y + cur.height;
-    const x = Math.min(Math.max(wa.x + 12, anchorRight - target.width), wa.x + wa.width - target.width - 18);
-    const y = Math.min(Math.max(wa.y + 12, anchorBottom - target.height), wa.y + wa.height - target.height - 18);
+    const x = Math.min(Math.max(wa.x + 8, anchorRight - target.width), wa.x + wa.width - target.width - 12);
+    const y = Math.min(Math.max(wa.y + 8, anchorBottom - target.height), wa.y + wa.height - target.height - 12);
+    if (expanded) {
+      hubWindow.setIgnoreMouseEvents(false);
+    } else {
+      hubWindow.setIgnoreMouseEvents(true, { forward: true });
+    }
     hubWindow.setBounds({ x: Math.round(x), y: Math.round(y), width: target.width, height: target.height }, false);
   }
-  setTimeout(() => {
-    suppressEdgeSnap = false;
-  }, 180);
 }
 
 function showOrUpdateHub(expanded = false): void {
@@ -278,8 +283,8 @@ function showOrUpdateHub(expanded = false): void {
           height: HUB_DOCKED_COLLAPSED.height
         }
       : {
-          x: wa.x + wa.width - HUB_FLOATING_COLLAPSED.width - 18,
-          y: wa.y + wa.height - HUB_FLOATING_COLLAPSED.height - 18,
+          x: wa.x + wa.width - HUB_FLOATING_COLLAPSED.width - 12,
+          y: wa.y + wa.height - HUB_FLOATING_COLLAPSED.height - 12,
           width: HUB_FLOATING_COLLAPSED.width,
           height: HUB_FLOATING_COLLAPSED.height
         };
@@ -292,7 +297,7 @@ function showOrUpdateHub(expanded = false): void {
     hasShadow: false,
     skipTaskbar: true,
     resizable: false,
-    movable: mode === 'floating',
+    movable: false,
     alwaysOnTop: true,
     webPreferences: {
       preload: PRELOAD_PATH,
@@ -302,25 +307,9 @@ function showOrUpdateHub(expanded = false): void {
     }
   });
 
-  // Magnetic right-edge snap: dragging floating pill flush to right screen edge docks it cleanly
-  let moveTimer: ReturnType<typeof setTimeout> | null = null;
-  hubWindow.on('moved', () => {
-    if (suppressEdgeSnap || hubExpandedState || !hubWindow || hubWindow.isDestroyed()) return;
-    if ((store.getSettings().hubMode ?? 'floating') !== 'floating') return;
-    if (moveTimer) clearTimeout(moveTimer);
-    moveTimer = setTimeout(() => {
-      if (!hubWindow || hubWindow.isDestroyed() || hubExpandedState) return;
-      const cur = hubWindow.getBounds();
-      const disp = screen.getDisplayMatching(cur);
-      const area = disp.workArea;
-      if (cur.x + cur.width >= area.x + area.width - 8) {
-        store.updateSettings({ hubMode: 'docked-right' });
-        layoutHubWindow(false, 'docked-right');
-        notifyHubUpdated();
-      }
-    }, 140);
-  });
-
+  if (!expanded) {
+    hubWindow.setIgnoreMouseEvents(true, { forward: true });
+  }
   hubWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   void hubWindow.loadURL(`${RENDERER_URL}#hub`);
   hubWindow.on('closed', () => {
@@ -335,7 +324,7 @@ function openOnboardingWindow(): void {
   }
   onboardWindow = new BrowserWindow({
     width: 680,
-    height: 690,
+    height: 730,
     title: 'HTML Review Bridge',
     resizable: false,
     webPreferences: {
@@ -946,6 +935,7 @@ function registerIpcHandlers(): void {
         language: AppLanguage;
         hubMode: HubMode;
         postSendAction: PostSendAction;
+        submitKey: SubmitKeyMode;
         ocrEnabled: boolean;
         excludeAbsolutePaths: boolean;
         exportRootDir: string;
@@ -998,6 +988,127 @@ function registerIpcHandlers(): void {
     store.updateSettings({ hubMode: mode });
     layoutHubWindow(expanded ?? hubExpandedState, mode);
     notifyHubUpdated();
+    return true;
+  });
+  ipcMain.handle('hrb:set-ignore-mouse-events', (_evt, ignore: boolean) => {
+    if (!hubWindow || hubWindow.isDestroyed()) return false;
+    if (hubExpandedState || hubDragState.active) {
+      hubWindow.setIgnoreMouseEvents(false);
+      return true;
+    }
+    hubWindow.setIgnoreMouseEvents(ignore, { forward: true });
+    return true;
+  });
+  ipcMain.handle('hrb:drag-hub-start', () => {
+    if (!hubWindow || hubWindow.isDestroyed()) return false;
+    const cursor = screen.getCursorScreenPoint();
+    const cur = hubWindow.getBounds();
+    hubDragState = {
+      active: true,
+      offsetX: cursor.x - cur.x,
+      offsetY: cursor.y - cur.y
+    };
+    hubWindow.setIgnoreMouseEvents(false);
+    return true;
+  });
+  ipcMain.handle('hrb:drag-hub-move', () => {
+    if (!hubWindow || hubWindow.isDestroyed() || !hubDragState.active || hubExpandedState) {
+      return { mode: store.getSettings().hubMode ?? 'floating' };
+    }
+    const cursor = screen.getCursorScreenPoint();
+    const disp = screen.getDisplayNearestPoint(cursor);
+    const wa = disp.workArea;
+    let mode: HubMode = store.getSettings().hubMode ?? 'floating';
+
+    if (mode === 'docked-right') {
+      const distFromRight = wa.x + wa.width - cursor.x;
+      if (distFromRight > 68) {
+        // Pull handle outward past threshold -> pop out into Free Floating mode right under cursor
+        mode = 'floating';
+        store.updateSettings({ hubMode: mode });
+        const nextX = Math.min(
+          Math.max(wa.x + 8, cursor.x - Math.round(HUB_FLOATING_COLLAPSED.width * 0.72)),
+          wa.x + wa.width - HUB_FLOATING_COLLAPSED.width - 14
+        );
+        const nextY = Math.min(
+          Math.max(wa.y + 8, cursor.y - Math.round(HUB_FLOATING_COLLAPSED.height * 0.65)),
+          wa.y + wa.height - HUB_FLOATING_COLLAPSED.height - 8
+        );
+        hubDragState.offsetX = cursor.x - nextX;
+        hubDragState.offsetY = cursor.y - nextY;
+        hubWindow.setBounds(
+          {
+            x: Math.round(nextX),
+            y: Math.round(nextY),
+            width: HUB_FLOATING_COLLAPSED.width,
+            height: HUB_FLOATING_COLLAPSED.height
+          },
+          false
+        );
+        notifyHubUpdated();
+        return { mode };
+      }
+
+      // Slide smoothly up & down along the right screen edge
+      const nextY = Math.min(
+        Math.max(wa.y + 8, cursor.y - hubDragState.offsetY),
+        wa.y + wa.height - HUB_DOCKED_COLLAPSED.height - 8
+      );
+      hubWindow.setBounds(
+        {
+          x: Math.round(wa.x + wa.width - HUB_DOCKED_COLLAPSED.width),
+          y: Math.round(nextY),
+          width: HUB_DOCKED_COLLAPSED.width,
+          height: HUB_DOCKED_COLLAPSED.height
+        },
+        false
+      );
+      return { mode };
+    }
+
+    // Floating mode: move freely, or snap into right-edge dock when pushed flush against right edge
+    if (cursor.x >= wa.x + wa.width - 16) {
+      mode = 'docked-right';
+      store.updateSettings({ hubMode: mode });
+      const nextY = Math.min(
+        Math.max(wa.y + 8, cursor.y - Math.round(HUB_DOCKED_COLLAPSED.height / 2)),
+        wa.y + wa.height - HUB_DOCKED_COLLAPSED.height - 8
+      );
+      hubDragState.offsetY = cursor.y - nextY;
+      hubWindow.setBounds(
+        {
+          x: Math.round(wa.x + wa.width - HUB_DOCKED_COLLAPSED.width),
+          y: Math.round(nextY),
+          width: HUB_DOCKED_COLLAPSED.width,
+          height: HUB_DOCKED_COLLAPSED.height
+        },
+        false
+      );
+      notifyHubUpdated();
+      return { mode };
+    }
+
+    const nextX = Math.min(
+      Math.max(wa.x + 6, cursor.x - hubDragState.offsetX),
+      wa.x + wa.width - HUB_FLOATING_COLLAPSED.width - 4
+    );
+    const nextY = Math.min(
+      Math.max(wa.y + 6, cursor.y - hubDragState.offsetY),
+      wa.y + wa.height - HUB_FLOATING_COLLAPSED.height - 6
+    );
+    hubWindow.setBounds(
+      {
+        x: Math.round(nextX),
+        y: Math.round(nextY),
+        width: HUB_FLOATING_COLLAPSED.width,
+        height: HUB_FLOATING_COLLAPSED.height
+      },
+      false
+    );
+    return { mode };
+  });
+  ipcMain.handle('hrb:drag-hub-end', () => {
+    hubDragState.active = false;
     return true;
   });
   ipcMain.handle('hrb:minimize-hub-to-tray', () => {

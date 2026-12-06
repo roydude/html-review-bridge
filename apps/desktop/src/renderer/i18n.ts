@@ -60,8 +60,11 @@ export interface RendererCopy {
     excludeAbsPaths: string;
     postSendLabel: string;
     postSendVerify: string;
+    postSendVerifyTooltip: string;
     postSendResolve: string;
+    postSendResolveTooltip: string;
     postSendKeep: string;
+    postSendKeepTooltip: string;
     customNotePlaceholder: string;
     exportRootLabel: string;
     back: string;
@@ -118,6 +121,7 @@ export interface RendererCopy {
     deliverBtn: string;
     deliverTooltip: string;
     pillDragTitle: string;
+    dockDragTooltip: string;
     pillCaptureTooltip: string;
     pillListTooltip: string;
     pillListAria: (count: number) => string;
@@ -127,6 +131,10 @@ export interface RendererCopy {
     intro: string;
     languageTitle: string;
     languageDesc: string;
+    submitKeyTitle: string;
+    submitKeyDesc: string;
+    submitKeyEnter: string;
+    submitKeyModEnter: string;
     shortcutTitle: string;
     shortcutRegistered: string;
     shortcutFailed: string;
@@ -221,8 +229,11 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       excludeAbsPaths: 'Exclude absolute paths (filename & relative path only)',
       postSendLabel: 'After delivery',
       postSendVerify: 'Verify queue',
+      postSendVerifyTooltip: 'Keep in Verify list until you check the fix yourself',
       postSendResolve: 'Auto-resolve',
+      postSendResolveTooltip: 'Mark resolved immediately right after sending',
       postSendKeep: 'Keep open',
+      postSendKeepTooltip: 'Stay Open so it is included in the next send batch',
       customNotePlaceholder: 'Additional instructions (optional) — e.g., keep existing colors, check at 1280px width...',
       exportRootLabel: 'Export folder',
       back: 'Back',
@@ -278,7 +289,8 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       deleteTooltip: 'Delete',
       deliverBtn: 'Send',
       deliverTooltip: 'Send comments directly to Orca or Claude Code, or copy and save a review bundle.',
-      pillDragTitle: 'Drag to move (drag to right edge to dock)',
+      pillDragTitle: 'Drag to move · Push to right edge to dock',
+      dockDragTooltip: 'Drag up/down · Pull left to float',
       pillCaptureTooltip: 'Capture Comment',
       pillListTooltip: 'Comments',
       pillListAria: (count) => `Comments (${count} active)`,
@@ -288,6 +300,10 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       intro: 'No need to change your default browser or open a separate HTML viewer. Review pages in Chrome, Safari, or Edge and press your shortcut to leave comments.',
       languageTitle: 'Language',
       languageDesc: 'Applies to the app UI, menu bar, and exported Markdown.',
+      submitKeyTitle: 'Comment Submit Key',
+      submitKeyDesc: 'Choose which key submits a comment (the other inserts a newline).',
+      submitKeyEnter: 'Enter (Shift+Enter newline)',
+      submitKeyModEnter: '⌘/Ctrl+Enter (Enter newline)',
       shortcutTitle: '1. Comment Shortcut',
       shortcutStatusPrefix: 'Status',
       shortcutRegistered: 'Registered',
@@ -380,8 +396,11 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       excludeAbsPaths: '절대 경로 제외 (파일명·상대 경로만 포함)',
       postSendLabel: '전달 후 처리',
       postSendVerify: '확인 대기 유지',
+      postSendVerifyTooltip: '수정 결과를 직접 확인하고 완료할 때까지 목록에 남겨둡니다',
       postSendResolve: '즉시 해결',
+      postSendResolveTooltip: '전달 즉시 해결 완료로 처리하고 목록에서 정리합니다',
       postSendKeep: '열림 유지',
+      postSendKeepTooltip: '열림 상태를 유지해 다음 전달에도 다시 포함합니다',
       customNotePlaceholder: '추가 지침 (선택) — 예: 기존 컬러는 유지하고 1280px 기준으로 수정해 주세요...',
       exportRootLabel: '저장 루트',
       back: '뒤로',
@@ -437,7 +456,8 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       deleteTooltip: '삭제',
       deliverBtn: '전달하기',
       deliverTooltip: 'Orca, Claude에게 코멘트를 바로 전달하거나, 내용을 복사/저장해서 직접 전달할 수도 있어요.',
-      pillDragTitle: '드래그해서 이동 (화면 우측 끝으로 밀면 사이드 고정)',
+      pillDragTitle: '드래그해서 이동 · 화면 우측 끝으로 밀면 사이드 도킹',
+      dockDragTooltip: '위/아래 이동 · 왼쪽으로 빼면 플로팅 전환',
       pillCaptureTooltip: '화면 코멘트',
       pillListTooltip: '코멘트 목록',
       pillListAria: (count) => `코멘트 목록 (${count}건)`,
@@ -447,6 +467,10 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       intro: 'HTML 기본 실행 앱을 바꿀 필요가 없습니다. 평소 쓰던 브라우저에서 문서를 보다가 단축키로 바로 코멘트를 남기세요.',
       languageTitle: '언어 / Language',
       languageDesc: '앱 화면, 상단 메뉴 바, 내보내기 Markdown 언어를 변경합니다.',
+      submitKeyTitle: '코멘트 입력 키',
+      submitKeyDesc: '코멘트 저장에 사용할 키를 선택하세요 (나머지 키는 줄바꿈).',
+      submitKeyEnter: 'Enter (Shift+Enter 줄바꿈)',
+      submitKeyModEnter: '⌘/Ctrl+Enter (Enter 줄바꿈)',
       shortcutTitle: '1. 코멘트 호출 단축키',
       shortcutStatusPrefix: '상태',
       shortcutRegistered: '등록됨',

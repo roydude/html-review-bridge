@@ -13,14 +13,13 @@ import {
   GripVertical,
   Image as ImageIcon,
   ImagePlus,
+  Keyboard,
   MessageSquarePlus,
   MessageSquareText,
   Minus,
   Moon,
   PackageOpen,
-  PanelRight,
   Pencil,
-  PictureInPicture2,
   RefreshCw,
   RotateCcw,
   Send,
@@ -30,46 +29,47 @@ import {
   X
 } from 'lucide-react';
 import type { AppLanguage, CommentRecord, CommentTag, ExportBundle, Rect } from '@html-review-bridge/core';
-import type { CapturePreviewResult, DesktopState, HubMode, PostSendAction, SnapshotPayload } from './global.d.js';
+import orcaIconUrl from './assets/orca-icon.png';
+import type { CapturePreviewResult, DesktopState, HubMode, PostSendAction, SnapshotPayload, SubmitKeyMode } from './global.d.js';
 import { getCopy, type RendererCopy } from './i18n.js';
 
 const TAG_ORDER: CommentTag[] = ['copy', 'layout', 'data', 'question'];
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
 
-/** Crisp monochrome Orca brand mark (whale fin / silhouette) */
-function OrcaIcon({ size = 16 }: { size?: number }) {
+/** Official Orca app icon */
+function OrcaIcon({ size = 18 }: { size?: number }) {
+  return (
+    <img
+      src={orcaIconUrl}
+      alt="Orca"
+      width={size}
+      height={size}
+      draggable={false}
+      style={{ width: size, height: size, borderRadius: 4, display: 'block', objectFit: 'contain' }}
+    />
+  );
+}
+
+/** Official Anthropic Claude starburst mark (#D97757) */
+function ClaudeIcon({ size = 17 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
-        d="M3.5 14.5C5.2 9.8 9.4 6.5 14.4 6.5C17.8 6.5 20.4 8.3 21.5 11.1C19.8 11.4 18.6 12.1 17.8 13.1C16.2 15.1 13.8 16.4 10.6 16.6C8.1 16.8 6.2 17.5 4.4 19C4.9 17.2 4.6 15.8 3.5 14.5Z"
-        fill="currentColor"
+        d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"
+        fill="#D97757"
+        fillRule="nonzero"
       />
-      <path
-        d="M11.6 7.1C12.1 4.8 13.6 3.5 15.6 3.2C14.8 4.8 14.7 6.1 15.1 7.2"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <ellipse cx="16.1" cy="10.2" rx="1.6" ry="0.9" transform="rotate(-14 16.1 10.2)" fill="var(--hud-bg-strong)" />
     </svg>
   );
 }
 
-/** Crisp monochrome Claude Code starburst mark */
-function ClaudeIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 2.5V21.5M2.5 12H21.5M5.3 5.3L18.7 18.7M18.7 5.3L5.3 18.7"
-        stroke="currentColor"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-      />
-      <circle cx="12" cy="12" r="2.2" fill="currentColor" />
-    </svg>
-  );
+function isSubmitKeyEvent(e: React.KeyboardEvent, submitKey: SubmitKeyMode): boolean {
+  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return false;
+  if (submitKey === 'enter') {
+    return !e.shiftKey && !e.metaKey && !e.ctrlKey;
+  }
+  return e.metaKey || e.ctrlKey;
 }
 
 function readFilesAsDataUrls(files: FileList | File[]): Promise<string[]> {
@@ -177,6 +177,7 @@ function eventToAccelerator(e: React.KeyboardEvent): string | null {
 function OverlayView() {
   const [snapshot, setSnapshot] = useState<SnapshotPayload | null>(null);
   const [lang, setLang] = useState<AppLanguage>('en');
+  const [submitKey, setSubmitKey] = useState<SubmitKeyMode>('enter');
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [selection, setSelection] = useState<Rect | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
@@ -196,6 +197,7 @@ function OverlayView() {
     const syncState = () => {
       void window.hrb.getState().then((s) => {
         setLang(s.settings.language ?? 'en');
+        setSubmitKey(s.settings.submitKey ?? 'enter');
         document.documentElement.lang = s.settings.language ?? 'en';
         document.documentElement.setAttribute('data-hud-theme', s.settings.theme);
       });
@@ -358,10 +360,14 @@ function OverlayView() {
               }
             }}
             onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              if (e.nativeEvent.isComposing) return;
+              if (isSubmitKeyEvent(e, submitKey)) {
                 e.preventDefault();
                 void handleSave(false);
-              } else if (e.shiftKey && e.key === 'Enter') {
+              } else if (submitKey === 'enter' && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void handleSave(true);
+              } else if (submitKey === 'mod_enter' && e.shiftKey && e.key === 'Enter') {
                 e.preventDefault();
                 void handleSave(true);
               }
@@ -552,14 +558,55 @@ function FloatingHub() {
   const [editNewImages, setEditNewImages] = useState<string[]>([]);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Lightbox crop comparison state
+  // Lightbox crop comparison & hub drag state
   const [lightbox, setLightbox] = useState<{ dataUrl: string; comment: CommentRecord } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [hubDragging, setHubDragging] = useState(false);
 
   const lang: AppLanguage = state?.settings.language ?? 'en';
   const hubMode: HubMode = state?.settings.hubMode ?? 'floating';
+  const submitKey: SubmitKeyMode = state?.settings.submitKey ?? 'enter';
   const isDocked = hubMode === 'docked-right';
   const t = getCopy(lang);
+
+  const dragInFlight = useRef(false);
+
+  const handleDragPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || drawerOpen) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setHubDragging(true);
+    void window.hrb.dragHubStart();
+  };
+
+  const handleDragPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!hubDragging || dragInFlight.current) return;
+    e.preventDefault();
+    dragInFlight.current = true;
+    void window.hrb.dragHubMove().finally(() => {
+      dragInFlight.current = false;
+    });
+  };
+
+  const handleDragPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    if (!hubDragging) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setHubDragging(false);
+    void window.hrb.dragHubEnd();
+  };
+
+  const handleSurfaceEnter = () => {
+    void window.hrb.setIgnoreMouseEvents(false);
+  };
+
+  const handleSurfaceLeave = () => {
+    if (!drawerOpen && !hubDragging) {
+      void window.hrb.setIgnoreMouseEvents(true);
+    }
+  };
 
   const loadOrcaAgents = async () => {
     const res = await window.hrb.listOrcaAgents();
@@ -573,10 +620,6 @@ function FloatingHub() {
   const toggleDrawer = (next: boolean) => {
     setDrawerOpen(next);
     void window.hrb.setHubExpanded(next);
-  };
-
-  const switchHubMode = (nextMode: HubMode) => {
-    void window.hrb.setHubMode(nextMode, drawerOpen);
   };
 
   const reload = async () => {
@@ -638,13 +681,20 @@ function FloatingHub() {
   return (
     <div className={`hub-root ${isDocked ? 'docked-right' : ''}`}>
       {notice && !isDocked && (
-        <div className="glass-surface" style={{ padding: '6px 12px', borderRadius: 999, fontSize: 12 }}>
+        <div
+          className="glass-surface hub-notice"
+          onMouseEnter={handleSurfaceEnter}
+          onMouseLeave={handleSurfaceLeave}
+        >
           {notice}
         </div>
       )}
 
       {drawerOpen && (
-        <section className={`drawer-shell glass-surface ${isDocked ? 'docked' : ''}`}>
+        <section
+          className={`drawer-shell glass-surface ${isDocked ? 'docked' : ''}`}
+          onMouseEnter={handleSurfaceEnter}
+        >
           {notice && isDocked && (
             <div
               style={{
@@ -666,16 +716,6 @@ function FloatingHub() {
                 {state?.extensionConnected && (
                   <span className="badge badge-cobalt">{t.hub.domConnectedBadge}</span>
                 )}
-                <button
-                  type="button"
-                  className="icon-btn sm"
-                  data-tooltip={isDocked ? t.hub.undockToFloatTooltip : t.hub.dockToSideTooltip}
-                  data-tooltip-pos="bottom"
-                  aria-label={isDocked ? t.hub.undockToFloatTooltip : t.hub.dockToSideTooltip}
-                  onClick={() => switchHubMode(isDocked ? 'floating' : 'docked-right')}
-                >
-                  {isDocked ? <PictureInPicture2 size={14} /> : <PanelRight size={14} />}
-                </button>
                 <button
                   type="button"
                   className="icon-btn sm"
@@ -803,8 +843,8 @@ function FloatingHub() {
           </div>
 
           {exportPreview ? (
-            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 9, flex: 1, overflowY: 'auto' }}>
-              {/* #8 Product icon tabs with hover tooltips */}
+            <div className="send-panel">
+              {/* #8 Official product icon tabs with hover tooltips */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <div className="delivery-tabs" role="tablist">
                   <button
@@ -821,7 +861,7 @@ function FloatingHub() {
                       void loadOrcaAgents();
                     }}
                   >
-                    <OrcaIcon size={16} />
+                    <OrcaIcon size={18} />
                   </button>
                   <button
                     type="button"
@@ -838,7 +878,7 @@ function FloatingHub() {
                       }
                     }}
                   >
-                    <ClaudeIcon size={15} />
+                    <ClaudeIcon size={17} />
                   </button>
                   <button
                     type="button"
@@ -850,7 +890,7 @@ function FloatingHub() {
                     aria-label={t.hub.tabs.bundle}
                     onClick={() => setExportTab('bundle')}
                   >
-                    <PackageOpen size={15} />
+                    <PackageOpen size={16} />
                   </button>
                 </div>
                 <span className="badge badge-cobalt">
@@ -873,14 +913,24 @@ function FloatingHub() {
                   {t.hub.excludeAbsPaths}
                 </label>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
-                  <span style={{ color: 'var(--hud-text-2)' }}>{t.hub.postSendLabel}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
+                  <span style={{ color: 'var(--hud-text-2)', whiteSpace: 'nowrap' }}>{t.hub.postSendLabel}</span>
                   <div className="seg-mini">
                     {(['verify', 'resolve', 'keep'] as const).map((mode) => (
                       <button
                         key={mode}
                         type="button"
                         className={postSendAction === mode ? 'active' : ''}
+                        data-tooltip={
+                          mode === 'verify'
+                            ? t.hub.postSendVerifyTooltip
+                            : mode === 'resolve'
+                            ? t.hub.postSendResolveTooltip
+                            : t.hub.postSendKeepTooltip
+                        }
+                        data-tooltip-pos="bottom"
+                        data-tooltip-align={mode === 'keep' ? 'right' : mode === 'verify' ? 'left' : undefined}
+                        data-tooltip-wrap="true"
                         onClick={() => {
                           setPostSendAction(mode);
                           void window.hrb.updateSettings({
@@ -1147,7 +1197,7 @@ function FloatingHub() {
                       }
                     }}
                     onKeyDown={async (e) => {
-                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && textNoteBody.trim()) {
+                      if (isSubmitKeyEvent(e, submitKey) && textNoteBody.trim()) {
                         e.preventDefault();
                         await window.hrb.addTextComment({
                           body: textNoteBody,
@@ -1324,7 +1374,7 @@ function FloatingHub() {
                                 }
                               }}
                               onKeyDown={(e) => {
-                                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                                if (isSubmitKeyEvent(e, submitKey)) {
                                   e.preventDefault();
                                   void saveEdit();
                                 } else if (e.key === 'Escape') {
@@ -1582,14 +1632,29 @@ function FloatingHub() {
         </section>
       )}
 
-      {/* Docked Right-Edge Vertical Handle (shown when docked-right & collapsed) */}
+      {/* Docked Right-Edge Vertical Handle (drag up/down, pull left to pop out to floating) */}
       {isDocked && !drawerOpen && (
-        <div className="dock-tab glass-surface">
+        <div
+          className="dock-tab glass-surface"
+          onMouseEnter={handleSurfaceEnter}
+          onMouseLeave={handleSurfaceLeave}
+        >
+          <span
+            className="dock-drag-handle"
+            data-tooltip={t.hub.dockDragTooltip}
+            data-tooltip-pos="left"
+            onPointerDown={handleDragPointerDown}
+            onPointerMove={handleDragPointerMove}
+            onPointerUp={handleDragPointerUp}
+            onPointerCancel={handleDragPointerUp}
+          >
+            <GripHorizontal size={14} />
+          </span>
           <button
             type="button"
             className="icon-btn sm"
             data-tooltip={t.hub.slideOpenTooltip}
-            data-tooltip-align="right"
+            data-tooltip-pos="left"
             aria-label={t.hub.slideOpenTooltip}
             onClick={() => toggleDrawer(true)}
           >
@@ -1599,7 +1664,7 @@ function FloatingHub() {
             type="button"
             className="icon-btn cobalt"
             data-tooltip={t.hub.pillCaptureTooltip}
-            data-tooltip-align="right"
+            data-tooltip-pos="left"
             aria-label={t.hub.pillCaptureTooltip}
             onClick={() => void window.hrb.triggerAnnotate()}
           >
@@ -1609,7 +1674,7 @@ function FloatingHub() {
             type="button"
             className="icon-btn"
             data-tooltip={t.hub.pillListTooltip}
-            data-tooltip-align="right"
+            data-tooltip-pos="left"
             aria-label={t.hub.pillListAria(activeCount)}
             onClick={() => toggleDrawer(true)}
           >
@@ -1619,18 +1684,8 @@ function FloatingHub() {
           <button
             type="button"
             className="icon-btn sm"
-            data-tooltip={t.hub.undockToFloatTooltip}
-            data-tooltip-align="right"
-            aria-label={t.hub.undockToFloatTooltip}
-            onClick={() => switchHubMode('floating')}
-          >
-            <PictureInPicture2 size={13} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
             data-tooltip={t.hub.pillMinimizeTooltip}
-            data-tooltip-align="right"
+            data-tooltip-pos="left"
             aria-label={t.hub.pillMinimizeTooltip}
             onClick={() => void window.hrb.minimizeHubToTray()}
           >
@@ -1639,11 +1694,22 @@ function FloatingHub() {
         </div>
       )}
 
-      {/* Free-Floating Draggable Pill (shown in floating mode) */}
+      {/* Free-Floating Draggable Pill (drag freely; push to right edge to snap-dock) */}
       {!isDocked && (
-        <div className="pill-bar glass-surface" title={t.hub.pillDragTitle}>
-          <span className="pill-grip" aria-hidden="true">
-            <GripVertical size={13} />
+        <div
+          className="pill-bar glass-surface"
+          onMouseEnter={handleSurfaceEnter}
+          onMouseLeave={handleSurfaceLeave}
+        >
+          <span
+            className="pill-grip"
+            title={t.hub.pillDragTitle}
+            onPointerDown={handleDragPointerDown}
+            onPointerMove={handleDragPointerMove}
+            onPointerUp={handleDragPointerUp}
+            onPointerCancel={handleDragPointerUp}
+          >
+            <GripVertical size={14} />
           </span>
           <button
             type="button"
@@ -1663,15 +1729,6 @@ function FloatingHub() {
           >
             <MessageSquareText size={15} />
             {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            data-tooltip={t.hub.dockToSideTooltip}
-            aria-label={t.hub.dockToSideTooltip}
-            onClick={() => switchHubMode('docked-right')}
-          >
-            <PanelRight size={14} />
           </button>
           <button
             type="button"
@@ -1754,6 +1811,40 @@ function OnboardingView() {
             onClick={() => void handleLanguageChange('ko')}
           >
             한국어
+          </button>
+        </div>
+      </div>
+
+      <div className="onboard-card">
+        <div style={{ minWidth: 0 }}>
+          <strong style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Keyboard size={14} />
+            <span>{t.settings.submitKeyTitle}</span>
+          </strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
+            {t.settings.submitKeyDesc}
+          </p>
+        </div>
+        <div className="lang-switch" role="group" aria-label="Comment Submit Key">
+          <button
+            type="button"
+            className={`lang-switch-btn ${(state?.settings.submitKey ?? 'enter') === 'enter' ? 'active' : ''}`}
+            onClick={async () => {
+              const res = await window.hrb.updateSettings({ submitKey: 'enter' });
+              setState((prev) => (prev ? { ...prev, settings: res.settings } : prev));
+            }}
+          >
+            {t.settings.submitKeyEnter}
+          </button>
+          <button
+            type="button"
+            className={`lang-switch-btn ${state?.settings.submitKey === 'mod_enter' ? 'active' : ''}`}
+            onClick={async () => {
+              const res = await window.hrb.updateSettings({ submitKey: 'mod_enter' });
+              setState((prev) => (prev ? { ...prev, settings: res.settings } : prev));
+            }}
+          >
+            {t.settings.submitKeyModEnter}
           </button>
         </div>
       </div>
