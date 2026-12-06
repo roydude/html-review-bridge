@@ -134,7 +134,7 @@ function createTrayIcon(): Electron.NativeImage {
 
 const HUB_FLOATING_COLLAPSED = { width: 284, height: 116 };
 const HUB_FLOATING_EXPANDED = { width: 472, height: 696 };
-const HUB_DOCKED_COLLAPSED = { width: 224, height: 248 };
+const HUB_DOCKED_COLLAPSED = { width: 290, height: 248 };
 const HUB_DOCKED_EXPANDED_WIDTH = 476;
 
 let hubExpandedState = false;
