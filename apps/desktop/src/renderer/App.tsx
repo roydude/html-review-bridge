@@ -570,32 +570,64 @@ function FloatingHub() {
   const t = getCopy(lang);
 
   const dragInFlight = useRef(false);
+  const hubRootRef = useRef<HTMLDivElement | null>(null);
+  const activePointerId = useRef<number | null>(null);
+
+  const finishHubDrag = () => {
+    if (activePointerId.current !== null && hubRootRef.current?.hasPointerCapture(activePointerId.current)) {
+      try {
+        hubRootRef.current.releasePointerCapture(activePointerId.current);
+      } catch {
+        // Ignore if already released
+      }
+    }
+    activePointerId.current = null;
+    setHubDragging(false);
+    dragInFlight.current = false;
+    void window.hrb.dragHubEnd();
+  };
+
+  useEffect(() => {
+    if (!hubDragging) return;
+    const onMove = (e: PointerEvent) => {
+      // Safety guard: if primary button was released anywhere, stop dragging immediately
+      if ((e.buttons & 1) === 0) {
+        finishHubDrag();
+        return;
+      }
+      if (dragInFlight.current) return;
+      dragInFlight.current = true;
+      void window.hrb.dragHubMove().finally(() => {
+        dragInFlight.current = false;
+      });
+    };
+    const onUp = () => finishHubDrag();
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('blur', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('blur', onUp);
+    };
+  }, [hubDragging]);
 
   const handleDragPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || drawerOpen) return;
     e.preventDefault();
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointerId.current = e.pointerId;
+    try {
+      hubRootRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      // Fallback to window listeners
+    }
     setHubDragging(true);
     void window.hrb.dragHubStart();
-  };
-
-  const handleDragPointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (!hubDragging || dragInFlight.current) return;
-    e.preventDefault();
-    dragInFlight.current = true;
-    void window.hrb.dragHubMove().finally(() => {
-      dragInFlight.current = false;
-    });
-  };
-
-  const handleDragPointerUp = (e: React.PointerEvent<HTMLElement>) => {
-    if (!hubDragging) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    setHubDragging(false);
-    void window.hrb.dragHubEnd();
   };
 
   const handleSurfaceEnter = () => {
@@ -679,7 +711,7 @@ function FloatingHub() {
   };
 
   return (
-    <div className={`hub-root ${isDocked ? 'docked-right' : ''}`}>
+    <div ref={hubRootRef} className={`hub-root ${isDocked ? 'docked-right' : ''}`}>
       {notice && !isDocked && (
         <div
           className="glass-surface hub-notice"
@@ -1644,9 +1676,6 @@ function FloatingHub() {
             data-tooltip={t.hub.dockDragTooltip}
             data-tooltip-pos="left"
             onPointerDown={handleDragPointerDown}
-            onPointerMove={handleDragPointerMove}
-            onPointerUp={handleDragPointerUp}
-            onPointerCancel={handleDragPointerUp}
           >
             <GripHorizontal size={14} />
           </span>
@@ -1705,9 +1734,6 @@ function FloatingHub() {
             className="pill-grip"
             title={t.hub.pillDragTitle}
             onPointerDown={handleDragPointerDown}
-            onPointerMove={handleDragPointerMove}
-            onPointerUp={handleDragPointerUp}
-            onPointerCancel={handleDragPointerUp}
           >
             <GripVertical size={14} />
           </span>
