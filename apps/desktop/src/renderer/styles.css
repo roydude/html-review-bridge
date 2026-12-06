@@ -153,12 +153,68 @@ html, body, #root {
   border-radius: 5px;
 }
 
+@keyframes drawerPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drawerSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes panelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes popoverPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes toastPop {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .composer-card {
   position: fixed;
   z-index: 30;
   width: 348px;
   padding: 12px 14px 14px;
   border-radius: 16px;
+  animation: popoverPop 170ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .composer-drag-handle {
@@ -201,34 +257,44 @@ html, body, #root {
   flex-direction: column;
   justify-content: flex-end;
   align-items: flex-end;
-  padding: 6px;
+  padding: 20px 14px 14px 20px;
   gap: 8px;
 }
 
 .hub-root.docked-right {
-  padding: 0;
+  padding: 18px 0 18px 26px;
   justify-content: center;
   align-items: flex-end;
   gap: 6px;
 }
 
+.hub-notice {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  animation: toastPop 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .drawer-shell {
   position: relative;
-  width: 432px;
-  max-height: 598px;
+  width: 438px;
+  max-height: 604px;
   border-radius: 20px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   -webkit-app-region: no-drag;
+  animation: drawerPopIn 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .drawer-shell.docked {
-  width: 448px;
+  width: 446px;
   height: 100%;
   max-height: 100%;
   border-radius: 18px 0 0 18px;
   border-right: none;
+  box-shadow: -10px 12px 32px rgba(15, 23, 42, 0.16), var(--hud-inner-bevel);
+  animation: drawerSlideRight 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dock-tab {
@@ -236,11 +302,50 @@ html, body, #root {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 9px 7px;
+  padding: 8px 8px 9px 7px;
   border-radius: 16px 0 0 16px;
   border-right: none;
+  box-shadow: -6px 8px 22px rgba(15, 23, 42, 0.14), var(--hud-inner-bevel);
   -webkit-app-region: no-drag;
   user-select: none;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-drag-handle {
+  width: 28px;
+  height: 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--hud-text-3);
+  cursor: grab;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.dock-drag-handle:hover {
+  background: var(--hud-chip-hover);
+  color: var(--hud-text);
+}
+
+.dock-drag-handle:active {
+  cursor: grabbing;
+}
+
+.send-panel {
+  padding: 13px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  overflow-y: auto;
+  animation: panelReveal 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drawer-shell.docked .send-panel,
+.drawer-shell.docked .drawer-head,
+.drawer-shell.docked .drawer-list {
+  padding-right: 18px;
 }
 
 .attach-strip {
@@ -366,8 +471,8 @@ html, body, #root {
 }
 
 .delivery-tab-btn {
-  width: 36px;
-  height: 32px;
+  width: 38px;
+  height: 34px;
   border-radius: 10px;
   border: 1px solid var(--hud-border);
   background: var(--hud-chip-bg);
@@ -377,17 +482,22 @@ html, body, #root {
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease, transform 100ms ease;
 }
 
 .delivery-tab-btn:hover {
   background: var(--hud-chip-hover);
 }
 
+.delivery-tab-btn:active {
+  transform: scale(0.95);
+}
+
 .delivery-tab-btn.active {
-  background: var(--cobalt);
-  border-color: transparent;
-  color: #fff;
+  background: var(--cobalt-soft);
+  border-color: var(--cobalt);
+  box-shadow: 0 0 0 1px var(--cobalt);
+  color: var(--cobalt);
 }
 
 .send-note-input {
@@ -462,7 +572,7 @@ html, body, #root {
 }
 
 .drawer-head {
-  padding: 13px 15px 11px;
+  padding: 14px 16px 12px;
   border-bottom: 1px solid var(--hud-divider);
   display: flex;
   flex-direction: column;
@@ -472,17 +582,18 @@ html, body, #root {
 .drawer-list {
   flex: 1;
   overflow-y: auto;
-  padding: 11px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .comment-card {
-  padding: 11px 12px;
+  padding: 11px 13px;
   border-radius: 13px;
   background: var(--hud-card);
   border: 1px solid var(--hud-border);
+  animation: panelReveal 160ms ease-out;
 }
 
 .comment-card.reconfirm {
@@ -494,18 +605,34 @@ html, body, #root {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 7px 5px 8px;
+  padding: 5px 8px 5px 8px;
   border-radius: 999px;
-  -webkit-app-region: drag;
-  cursor: grab;
+  -webkit-app-region: no-drag;
   user-select: none;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pill-grip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 28px;
+  border-radius: 999px;
   color: var(--hud-text-3);
-  opacity: 0.75;
+  opacity: 0.8;
+  cursor: grab;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.pill-grip:hover {
+  background: var(--hud-chip-hover);
+  color: var(--hud-text);
+  opacity: 1;
+}
+
+.pill-grip:active {
+  cursor: grabbing;
 }
 
 .pill-count {
@@ -696,13 +823,33 @@ html, body, #root {
   transform: translateY(0);
 }
 
+[data-tooltip][data-tooltip-pos="left"]::after {
+  left: auto;
+  right: calc(100% + 9px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%) translateX(3px);
+}
+
+[data-tooltip][data-tooltip-pos="left"]:hover::after {
+  transform: translateY(-50%) translateX(0);
+}
+
+[data-tooltip][data-tooltip-wrap="true"]::after {
+  white-space: normal;
+  width: max-content;
+  max-width: 210px;
+  text-align: center;
+}
+
 .inline-note-composer {
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--hud-divider);
   background: var(--hud-card);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  animation: panelReveal 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .inline-note-composer textarea {

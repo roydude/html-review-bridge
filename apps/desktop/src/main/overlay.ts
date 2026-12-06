@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { BrowserWindow, desktopCapturer, nativeImage, screen, systemPreferences } from 'electron';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -17,13 +18,41 @@ export interface ActiveSnapshot {
   windowBounds?: Rect | null;
 }
 
+function parseWindowInfoLine(raw: string): { title: string | null; bounds: Rect | null } {
+  const trimmed = raw.trim();
+  const pipeIdx = trimmed.indexOf('|');
+  if (pipeIdx === -1) return { title: null, bounds: null };
+  const nums = trimmed.slice(0, pipeIdx).split(',').map((s) => Number(s.trim()));
+  const title = trimmed.slice(pipeIdx + 1).trim() || null;
+  if (nums.length === 4 && nums.every((n) => Number.isFinite(n)) && nums[2] > 50 && nums[3] > 50) {
+    return {
+      title,
+      bounds: { x: nums[0], y: nums[1], width: nums[2], height: nums[3] }
+    };
+  }
+  return { title, bounds: null };
+}
+
 /**
- * Lightweight best-effort lookup of the frontmost application's window title and size
- * so reviewers can re-check responsive issues at the exact same window width.
+ * Lightweight lookup of the topmost target window's title and dimensions so reviewers
+ * can re-check responsive issues at the exact same window width.
+ * Prefers pre-compiled CoreGraphics helper (needs only Screen Recording, no Accessibility).
  */
-async function getFrontmostWindowInfo(): Promise<{ title: string | null; bounds: Rect | null }> {
+async function getFrontmostWindowInfo(cursorX: number, cursorY: number): Promise<{ title: string | null; bounds: Rect | null }> {
   if (process.platform !== 'darwin') {
     return { title: null, bounds: null };
+  }
+  const bundledHelper = process.resourcesPath ? path.join(process.resourcesPath, 'hrb-window-info') : '';
+  if (bundledHelper && existsSync(bundledHelper)) {
+    try {
+      const { stdout } = await execFileAsync(bundledHelper, [String(Math.round(cursorX)), String(Math.round(cursorY))], {
+        timeout: 300
+      });
+      const parsed = parseWindowInfoLine(stdout);
+      if (parsed.bounds || parsed.title) return parsed;
+    } catch {
+      // Fall through to osascript fallback
+    }
   }
   try {
     const script = [
@@ -40,18 +69,7 @@ async function getFrontmostWindowInfo(): Promise<{ title: string | null; bounds:
       'end tell'
     ].join('\n');
     const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 350 });
-    const trimmed = stdout.trim();
-    const pipeIdx = trimmed.indexOf('|');
-    if (pipeIdx === -1) return { title: null, bounds: null };
-    const nums = trimmed.slice(0, pipeIdx).split(',').map((s) => Number(s.trim()));
-    const title = trimmed.slice(pipeIdx + 1).trim() || null;
-    if (nums.length === 4 && nums.every((n) => Number.isFinite(n)) && nums[2] > 50 && nums[3] > 50) {
-      return {
-        title,
-        bounds: { x: nums[0], y: nums[1], width: nums[2], height: nums[3] }
-      };
-    }
-    return { title, bounds: null };
+    return parseWindowInfoLine(stdout);
   } catch {
     return { title: null, bounds: null };
   }
@@ -69,7 +87,7 @@ export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot> {
   const display = screen.getDisplayNearestPoint(cursor);
   const { width, height } = display.size;
   const scaleFactor = display.scaleFactor || 1;
-  const frontWinPromise = getFrontmostWindowInfo();
+  const frontWinPromise = getFrontmostWindowInfo(cursor.x, cursor.y);
 
   try {
     const [sources, frontWin] = await Promise.all([

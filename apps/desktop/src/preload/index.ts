@@ -75,6 +75,10 @@ contextBridge.exposeInMainWorld('hrb', {
   setHubExpanded: (expanded: boolean) => ipcRenderer.invoke('hrb:set-hub-expanded', expanded),
   setHubMode: (mode: 'floating' | 'docked-right', expanded?: boolean) =>
     ipcRenderer.invoke('hrb:set-hub-mode', mode, expanded),
+  setIgnoreMouseEvents: (ignore: boolean) => ipcRenderer.invoke('hrb:set-ignore-mouse-events', ignore),
+  dragHubStart: () => ipcRenderer.invoke('hrb:drag-hub-start'),
+  dragHubMove: () => ipcRenderer.invoke('hrb:drag-hub-move'),
+  dragHubEnd: () => ipcRenderer.invoke('hrb:drag-hub-end'),
   minimizeHubToTray: () => ipcRenderer.invoke('hrb:minimize-hub-to-tray'),
   hideOnboarding: () => ipcRenderer.invoke('hrb:hide-onboarding'),
   onStateUpdated: (cb: () => void) => {

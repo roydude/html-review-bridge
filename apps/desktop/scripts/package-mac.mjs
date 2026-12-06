@@ -98,6 +98,49 @@ print(lines.joined(separator: " / "))
   console.warn('Skipping pre-compiled OCR helper (swiftc unavailable)');
 }
 
+// Pre-compile native CoreGraphics window bounds helper (zero Accessibility permission required)
+try {
+  const winSrc = path.join(os.tmpdir(), 'hrb-window-info-build.swift');
+  const winOut = path.join(resourcesDir, 'hrb-window-info');
+  writeFileSync(
+    winSrc,
+    `import Foundation
+import CoreGraphics
+let args = CommandLine.arguments
+let cx = args.count > 1 ? Double(args[1]) ?? -1 : -1
+let cy = args.count > 2 ? Double(args[2]) ?? -1 : -1
+let skipOwners: Set<String> = ["HTML Review Bridge", "Window Server", "Dock", "Control Center", "SystemUIServer", "Spotlight", "Notification Center"]
+let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+var fallback: (Double, Double, Double, Double, String)? = nil
+for info in list {
+  let layer = (info[kCGWindowLayer as String] as? Int) ?? 1
+  if layer != 0 { continue }
+  let owner = (info[kCGWindowOwnerName as String] as? String) ?? ""
+  if owner.isEmpty || skipOwners.contains(owner) { continue }
+  guard let b = info[kCGWindowBounds as String] as? [String: Any],
+        let x = b["X"] as? Double, let y = b["Y"] as? Double,
+        let w = b["Width"] as? Double, let h = b["Height"] as? Double,
+        w >= 120, h >= 120 else { continue }
+  let title = (info[kCGWindowName as String] as? String) ?? ""
+  let label = title.isEmpty ? owner : "\\(owner) — \\(title)"
+  if fallback == nil { fallback = (x, y, w, h, label) }
+  if cx >= x && cx <= x + w && cy >= y && cy <= y + h {
+    print("\\(Int(x)),\\(Int(y)),\\(Int(w)),\\(Int(h))|\\(label)")
+    exit(0)
+  }
+}
+if let f = fallback {
+  print("\\(Int(f.0)),\\(Int(f.1)),\\(Int(f.2)),\\(Int(f.3))|\\(f.4)")
+}
+`,
+    'utf8'
+  );
+  execFileSync('swiftc', ['-O', winSrc, '-o', winOut], { stdio: 'ignore' });
+  console.log('Bundled pre-compiled CoreGraphics window-info helper');
+} catch {
+  console.warn('Skipping pre-compiled window-info helper (swiftc unavailable)');
+}
+
 const plist = path.join(outApp, 'Contents/Info.plist');
 const pb = '/usr/libexec/PlistBuddy';
 const setPlist = (key, value) => {

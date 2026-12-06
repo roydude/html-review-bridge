@@ -11,6 +11,7 @@ import type {
 
 export type HubMode = 'floating' | 'docked-right';
 export type PostSendAction = 'verify' | 'resolve' | 'keep';
+export type SubmitKeyMode = 'enter' | 'mod_enter';
 
 export interface DesktopState {
   activeSession: ReviewSession | null;
@@ -22,6 +23,7 @@ export interface DesktopState {
     language: AppLanguage;
     hubMode: HubMode;
     postSendAction: PostSendAction;
+    submitKey: SubmitKeyMode;
     ocrEnabled: boolean;
     excludeAbsolutePaths: boolean;
     exportRootDir: string;
@@ -137,6 +139,10 @@ declare global {
       triggerAnnotate: () => Promise<void>;
       setHubExpanded: (expanded: boolean) => Promise<boolean>;
       setHubMode: (mode: HubMode, expanded?: boolean) => Promise<boolean>;
+      setIgnoreMouseEvents: (ignore: boolean) => Promise<boolean>;
+      dragHubStart: () => Promise<boolean>;
+      dragHubMove: () => Promise<{ mode: HubMode }>;
+      dragHubEnd: () => Promise<boolean>;
       minimizeHubToTray: () => Promise<boolean>;
       hideOnboarding: () => Promise<void>;
       onStateUpdated: (cb: () => void) => () => void;
