@@ -936,6 +936,7 @@ function registerIpcHandlers(): void {
         hubMode: HubMode;
         postSendAction: PostSendAction;
         submitKey: SubmitKeyMode;
+        lastOrcaSessionId: string | null;
         ocrEnabled: boolean;
         excludeAbsolutePaths: boolean;
         exportRootDir: string;

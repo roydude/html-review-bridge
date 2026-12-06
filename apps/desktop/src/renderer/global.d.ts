@@ -24,6 +24,7 @@ export interface DesktopState {
     hubMode: HubMode;
     postSendAction: PostSendAction;
     submitKey: SubmitKeyMode;
+    lastOrcaSessionId?: string | null;
     ocrEnabled: boolean;
     excludeAbsolutePaths: boolean;
     exportRootDir: string;

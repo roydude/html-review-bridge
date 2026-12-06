@@ -640,11 +640,15 @@ function FloatingHub() {
     }
   };
 
-  const loadOrcaAgents = async () => {
+  const loadOrcaAgents = async (preferredId?: string | null) => {
     const res = await window.hrb.listOrcaAgents();
     setOrcaAvailable(res.available);
     setOrcaAgents(res.agents);
-    if (res.agents.length > 0 && !selectedOrcaId) {
+    if (res.agents.length === 0) return;
+    const savedId = preferredId ?? state?.settings.lastOrcaSessionId ?? null;
+    if (savedId && res.agents.some((a) => a.orcaSessionId === savedId)) {
+      setSelectedOrcaId(savedId);
+    } else if (!selectedOrcaId || !res.agents.some((a) => a.orcaSessionId === selectedOrcaId)) {
       setSelectedOrcaId(res.agents[0].orcaSessionId);
     }
   };
@@ -961,7 +965,7 @@ function FloatingHub() {
                             : t.hub.postSendKeepTooltip
                         }
                         data-tooltip-pos="bottom"
-                        data-tooltip-align={mode === 'keep' ? 'right' : mode === 'verify' ? 'left' : undefined}
+                        data-tooltip-align="right"
                         data-tooltip-wrap="true"
                         onClick={() => {
                           setPostSendAction(mode);
@@ -1000,16 +1004,12 @@ function FloatingHub() {
                     </div>
                   ) : (
                     <select
+                      className="hud-select"
                       value={selectedOrcaId}
-                      onChange={(e) => setSelectedOrcaId(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
-                        borderRadius: 10,
-                        border: '1px solid var(--hud-border)',
-                        background: 'var(--hud-input-bg)',
-                        color: 'var(--hud-text)',
-                        fontSize: 12
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSelectedOrcaId(nextId);
+                        void window.hrb.updateSettings({ lastOrcaSessionId: nextId });
                       }}
                     >
                       {orcaAgents.slice(0, 20).map((a) => (
@@ -1104,6 +1104,7 @@ function FloatingHub() {
                     onClick={async () => {
                       const target = orcaAgents.find((a) => a.orcaSessionId === selectedOrcaId);
                       if (!target) return;
+                      void window.hrb.updateSettings({ lastOrcaSessionId: target.orcaSessionId });
                       setSending(true);
                       const res = await window.hrb.sendToOrca({
                         orcaSessionId: target.orcaSessionId,
