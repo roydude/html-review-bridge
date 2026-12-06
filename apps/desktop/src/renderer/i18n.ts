@@ -14,8 +14,11 @@ export interface RendererCopy {
     guide: string;
     grantPermissionBtn: string;
     areaCommentBadge: string;
+    dragToMoveTooltip: string;
     ocrHint: string;
     placeholder: string;
+    attachImageTooltip: string;
+    pasteHint: string;
     cancel: string;
     saveAndContinue: string;
     saving: string;
@@ -28,6 +31,9 @@ export interface RendererCopy {
     lightModeTooltip: string;
     darkModeTooltip: string;
     themeToggleAria: string;
+    dockToSideTooltip: string;
+    undockToFloatTooltip: string;
+    slideOpenTooltip: string;
     collapseDrawerTooltip: string;
     collapseDrawerAria: string;
     noLinkedFile: string;
@@ -36,7 +42,7 @@ export interface RendererCopy {
     filters: {
       all: string;
       open: string;
-      needs_reconfirm: string;
+      sent: string;
       resolved: string;
     };
     addNoteTooltip: string;
@@ -52,7 +58,11 @@ export interface RendererCopy {
       bundle: string;
     };
     excludeAbsPaths: string;
-    autoResolveOnSend: string;
+    postSendLabel: string;
+    postSendVerify: string;
+    postSendResolve: string;
+    postSendKeep: string;
+    customNotePlaceholder: string;
     exportRootLabel: string;
     back: string;
     copyAllBtn: string;
@@ -76,15 +86,26 @@ export interface RendererCopy {
     sendToClaudeTooltip: string;
     inlineNotePlaceholder: string;
     inlineNoteAddedFlash: string;
+    attachImageTooltip: string;
+    removeImageTooltip: string;
     cancel: string;
     add: string;
+    save: string;
     emptyState: (shortcutLabel: string) => string;
     sourceScreenCapture: string;
     sourceDocument: string;
     statusNeedsReconfirm: string;
+    statusSent: string;
     statusResolved: string;
     statusOpen: string;
+    windowWidthTooltip: (w: number, h: number) => string;
+    agentNotePrefix: string;
     localOcrPrefix: string;
+    zoomCropHint: string;
+    lightboxClose: string;
+    lightboxVerify: string;
+    editTooltip: string;
+    commentUpdatedFlash: string;
     copyTooltip: string;
     copySingleWithImageFlash: (num: number) => string;
     copySingleTextFlash: (num: number) => string;
@@ -154,8 +175,11 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       guide: 'Drag an area or click to leave a comment (Esc to cancel)',
       grantPermissionBtn: 'Allow Screen Recording',
       areaCommentBadge: 'Area Comment',
+      dragToMoveTooltip: 'Drag to move popover',
       ocrHint: 'Local OCR runs on save',
-      placeholder: 'Describe what should change...',
+      placeholder: 'Describe what should change... (Paste ⌘V / Ctrl+V to attach an image)',
+      attachImageTooltip: 'Attach reference photo',
+      pasteHint: 'Paste or upload reference image',
       cancel: 'Cancel',
       saveAndContinue: 'Save & Next',
       saving: 'Saving...',
@@ -168,6 +192,9 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       lightModeTooltip: 'Light Mode',
       darkModeTooltip: 'Dark Mode',
       themeToggleAria: 'Toggle theme',
+      dockToSideTooltip: 'Dock to right edge',
+      undockToFloatTooltip: 'Switch to free floating',
+      slideOpenTooltip: 'Open drawer',
       collapseDrawerTooltip: 'Collapse list',
       collapseDrawerAria: 'Collapse comment list',
       noLinkedFile: 'No HTML file linked',
@@ -176,11 +203,11 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       filters: {
         all: 'All',
         open: 'Open',
-        needs_reconfirm: 'Reconfirm',
+        sent: 'Verify',
         resolved: 'Resolved'
       },
-      addNoteTooltip: 'Add Note',
-      addNoteAria: 'Add text note without capture',
+      addNoteTooltip: 'Add Comment',
+      addNoteAria: 'Add text comment without capture',
       resolveAllTooltip: 'Resolve All',
       resolveAllFlash: (count) => `Marked ${count} ${count === 1 ? 'comment' : 'comments'} as resolved`,
       newSessionTooltip: 'New Session',
@@ -191,8 +218,12 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
         claude: 'Claude Code',
         bundle: 'Copy & Save'
       },
-      excludeAbsPaths: 'Exclude absolute paths (keep filename & relative path only)',
-      autoResolveOnSend: 'Auto-resolve included comments after delivery',
+      excludeAbsPaths: 'Exclude absolute paths (filename & relative path only)',
+      postSendLabel: 'After delivery',
+      postSendVerify: 'Verify queue',
+      postSendResolve: 'Auto-resolve',
+      postSendKeep: 'Keep open',
+      customNotePlaceholder: 'Additional instructions (optional) — e.g., keep existing colors, check at 1280px width...',
       exportRootLabel: 'Export folder',
       back: 'Back',
       copyAllBtn: 'Copy All',
@@ -214,17 +245,28 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       claudeResumeBadge: 'Resume',
       claudeNewBadge: 'New Chat',
       sendToClaudeTooltip: 'Send to Claude Code',
-      inlineNotePlaceholder: 'Write a quick comment without capturing the screen...',
-      inlineNoteAddedFlash: 'Added text comment',
+      inlineNotePlaceholder: 'Write a comment without capturing... (Paste ⌘V / Ctrl+V to attach an image)',
+      inlineNoteAddedFlash: 'Added comment',
+      attachImageTooltip: 'Attach image',
+      removeImageTooltip: 'Remove image',
       cancel: 'Cancel',
       add: 'Add',
-      emptyState: (shortcutLabel) => `No comments yet. Press ${shortcutLabel} to leave your first comment.`,
+      save: 'Save',
+      emptyState: (shortcutLabel) => `No comments yet. Press ${shortcutLabel} or click the comment icon above.`,
       sourceScreenCapture: 'Screen Capture',
       sourceDocument: 'Document',
       statusNeedsReconfirm: 'Reconfirm',
+      statusSent: 'Verify',
       statusResolved: 'Resolved',
       statusOpen: 'Open',
+      windowWidthTooltip: (w, h) => `Captured at ${w} × ${h} window size`,
+      agentNotePrefix: 'Agent note',
       localOcrPrefix: 'Local OCR',
+      zoomCropHint: 'Click to inspect full crop',
+      lightboxClose: 'Close',
+      lightboxVerify: 'Cross off (Resolved)',
+      editTooltip: 'Edit',
+      commentUpdatedFlash: 'Updated comment',
       copyTooltip: 'Copy',
       copySingleWithImageFlash: (num) => `Copied #${num} with screenshot path`,
       copySingleTextFlash: (num) => `Copied #${num} text`,
@@ -232,14 +274,14 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       copyImageOkFlash: (num) => `Copied #${num} screenshot image`,
       copyImageMissingFlash: 'Screenshot file not found',
       reopenTooltip: 'Reopen',
-      resolveTooltip: 'Resolve',
+      resolveTooltip: 'Mark Verified',
       deleteTooltip: 'Delete',
       deliverBtn: 'Send',
       deliverTooltip: 'Send comments directly to Orca or Claude Code, or copy and save a review bundle.',
-      pillDragTitle: 'Drag to move the floating bar',
+      pillDragTitle: 'Drag to move (drag to right edge to dock)',
       pillCaptureTooltip: 'Capture Comment',
       pillListTooltip: 'Comments',
-      pillListAria: (count) => `Comments (${count} open)`,
+      pillListAria: (count) => `Comments (${count} active)`,
       pillMinimizeTooltip: 'Minimize'
     },
     settings: {
@@ -262,7 +304,7 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       extensionOpenedBtn: 'Folder Opened (Path Copied)',
       extensionOpenBtn: 'Open Extension Folder',
       mcpTitle: '4. Local MCP Server (stdio, Optional)',
-      mcpDesc: 'Connects over local stdio with no open ports. Lets Antigravity, Claude Code, and Codex read comments, screenshots, and mark items resolved.',
+      mcpDesc: 'Connects over local stdio with no open ports. Lets Antigravity, Claude Code, and Codex read comments, screenshots, and flag items ready to verify.',
       mcpCopiedBtn: 'Copied MCP JSON',
       mcpCopyBtn: 'Copy MCP Config',
       exportRootTitle: '5. Screenshot & Export Root Folder',
@@ -292,8 +334,11 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       guide: '영역을 드래그하거나 클릭해 코멘트를 남기세요 (Esc 종료)',
       grantPermissionBtn: '화면 녹화 권한 허용',
       areaCommentBadge: '영역 코멘트',
+      dragToMoveTooltip: '드래그해서 팝오버 이동',
       ocrHint: '저장 시 로컬 OCR 자동 추출',
-      placeholder: '수정할 내용을 입력해 주세요...',
+      placeholder: '수정할 내용을 입력해 주세요... (⌘V / Ctrl+V로 참고 사진 붙여넣기 가능)',
+      attachImageTooltip: '참고 사진 첨부',
+      pasteHint: '사진 붙여넣기 또는 업로드',
       cancel: '취소',
       saveAndContinue: '저장 후 계속',
       saving: '저장 중...',
@@ -306,6 +351,9 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       lightModeTooltip: '라이트 모드',
       darkModeTooltip: '다크 모드',
       themeToggleAria: '테마 전환',
+      dockToSideTooltip: '화면 우측에 고정',
+      undockToFloatTooltip: '자유 플로팅 전환',
+      slideOpenTooltip: '목록 열기',
       collapseDrawerTooltip: '목록 접기',
       collapseDrawerAria: '코멘트 목록 접기',
       noLinkedFile: '연결된 HTML 파일 없음',
@@ -314,15 +362,15 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       filters: {
         all: '전체',
         open: '열림',
-        needs_reconfirm: '재확인',
+        sent: '확인 대기',
         resolved: '해결'
       },
-      addNoteTooltip: '메모 추가',
-      addNoteAria: '캡처 없이 메모 추가',
+      addNoteTooltip: '코멘트 추가',
+      addNoteAria: '캡처 없이 코멘트 추가',
       resolveAllTooltip: '모두 해결',
       resolveAllFlash: (count) => `${count}건을 일괄 해결 처리했습니다`,
-      newSessionTooltip: '새 검토',
-      newSessionAria: '새 검토 시작',
+      newSessionTooltip: '새 검토 시작',
+      newSessionAria: '새 검토 세션 시작',
       newSessionFlash: '새 검토 세션을 시작했습니다',
       tabs: {
         orca: 'Orca 전송',
@@ -330,7 +378,11 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
         bundle: '복사 · 저장'
       },
       excludeAbsPaths: '절대 경로 제외 (파일명·상대 경로만 포함)',
-      autoResolveOnSend: '전달 완료 시 포함된 코멘트 자동 해결 처리',
+      postSendLabel: '전달 후 처리',
+      postSendVerify: '확인 대기 유지',
+      postSendResolve: '즉시 해결',
+      postSendKeep: '열림 유지',
+      customNotePlaceholder: '추가 지침 (선택) — 예: 기존 컬러는 유지하고 1280px 기준으로 수정해 주세요...',
       exportRootLabel: '저장 루트',
       back: '뒤로',
       copyAllBtn: '전체 복사',
@@ -352,17 +404,28 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       claudeResumeBadge: '세션 재개',
       claudeNewBadge: '새 대화',
       sendToClaudeTooltip: 'Claude Code로 보내기',
-      inlineNotePlaceholder: '캡처 없이 남길 코멘트를 입력해 주세요...',
-      inlineNoteAddedFlash: '텍스트 코멘트를 추가했습니다',
+      inlineNotePlaceholder: '캡처 없이 남길 코멘트를 입력해 주세요... (⌘V / Ctrl+V로 사진 붙여넣기 가능)',
+      inlineNoteAddedFlash: '코멘트를 추가했습니다',
+      attachImageTooltip: '사진 첨부',
+      removeImageTooltip: '사진 제거',
       cancel: '취소',
       add: '추가',
-      emptyState: (shortcutLabel) => `코멘트가 없습니다. 단축키(${shortcutLabel})로 코멘트를 남겨보세요.`,
+      save: '저장',
+      emptyState: (shortcutLabel) => `코멘트가 없습니다. 단축키(${shortcutLabel}) 또는 우측 상단 코멘트 추가 버튼으로 남겨보세요.`,
       sourceScreenCapture: '화면 캡처',
       sourceDocument: '문서',
       statusNeedsReconfirm: '재확인 필요',
+      statusSent: '확인 대기',
       statusResolved: '해결됨',
       statusOpen: '열림',
+      windowWidthTooltip: (w, h) => `캡처 당시 창 크기 ${w} × ${h}`,
+      agentNotePrefix: '에이전트 메모',
       localOcrPrefix: '로컬 OCR',
+      zoomCropHint: '클릭해 원본 크게 보기',
+      lightboxClose: '닫기',
+      lightboxVerify: '확인 완료 (해결)',
+      editTooltip: '수정',
+      commentUpdatedFlash: '코멘트를 수정했습니다',
       copyTooltip: '복사',
       copySingleWithImageFlash: (num) => `#${num} 텍스트+사진 경로 복사 완료`,
       copySingleTextFlash: (num) => `#${num} 텍스트 복사 완료`,
@@ -370,11 +433,11 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       copyImageOkFlash: (num) => `#${num} 캡처 이미지 복사 완료`,
       copyImageMissingFlash: '캡처 이미지를 찾을 수 없습니다',
       reopenTooltip: '다시 열기',
-      resolveTooltip: '해결',
+      resolveTooltip: '확인 완료',
       deleteTooltip: '삭제',
       deliverBtn: '전달하기',
       deliverTooltip: 'Orca, Claude에게 코멘트를 바로 전달하거나, 내용을 복사/저장해서 직접 전달할 수도 있어요.',
-      pillDragTitle: '드래그해서 위치를 이동할 수 있습니다',
+      pillDragTitle: '드래그해서 이동 (화면 우측 끝으로 밀면 사이드 고정)',
       pillCaptureTooltip: '화면 코멘트',
       pillListTooltip: '코멘트 목록',
       pillListAria: (count) => `코멘트 목록 (${count}건)`,
@@ -400,13 +463,13 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       extensionOpenedBtn: '폴더 열림 (경로 복사됨)',
       extensionOpenBtn: '확장 폴더 열기',
       mcpTitle: '4. 로컬 MCP 연결 (stdio · 선택)',
-      mcpDesc: '외부 포트 없이 로컬 파이프로 연결됩니다. Antigravity·Claude Code·Codex에서 코멘트와 캡처를 바로 조회합니다.',
+      mcpDesc: '외부 포트 없이 로컬 파이프로 연결됩니다. Antigravity·Claude Code·Codex에서 코멘트와 캡처를 바로 조회하고 확인 대기 처리합니다.',
       mcpCopiedBtn: '설정 JSON 복사됨',
       mcpCopyBtn: 'MCP 설정 복사',
       exportRootTitle: '5. 스크린샷·내보내기 루트 폴더',
       exportRootDefault: '기본 앱 저장 경로',
       pickExportRootBtn: '폴더 지정',
-      autoCleanupLabel: '활용 완료(해결) 시 생성된 시점별 폴더 자동 삭제',
+      autoCleanupLabel: '직접 확인 완료(해결) 시 생성된 시점별 폴더 자동 삭제',
       cleanupNowBtn: (count) => `보관 폴더 정리 (${count})`,
       doneBtn: '완료'
     }

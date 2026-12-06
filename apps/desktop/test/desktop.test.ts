@@ -277,6 +277,17 @@ describe('Single-item image copy, configured exportRootDir, and safe auto-cleanu
     expect(store.cleanupExportedBundles({ ignoreGrace: true })).toHaveLength(0);
     expect(existsSync(single.outputDir)).toBe(true);
 
+    // When marked as sent (Verify queue), auto-cleanup must STILL keep the folder until human resolves it
+    store.markCommentsSent([comment.id]);
+    expect(store.getComments(session.id)[0].status).toBe('sent');
+    expect(store.cleanupExportedBundles({ ignoreGrace: true })).toHaveLength(0);
+    expect(existsSync(single.outputDir)).toBe(true);
+
+    // Inline editing updates body and tag cleanly
+    const edited = store.updateComment(comment.id, { body: '수정된 코멘트 내용', tag: 'copy' });
+    expect(edited?.body).toBe('수정된 코멘트 내용');
+    expect(edited?.tag).toBe('copy');
+
     // When autoCleanupExports is OFF, even resolved folders stay intact
     store.updateSettings({ autoCleanupExports: false });
     store.resolveAllOpenInSession(session.id);

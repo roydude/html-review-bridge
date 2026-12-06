@@ -1,6 +1,6 @@
 {
   "name": "html-review-bridge",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Ambient macOS & Windows tray utility and optional Chrome/Edge DOM booster for reviewing local HTML and handing off structured context to AI agents.",
   "scripts": {

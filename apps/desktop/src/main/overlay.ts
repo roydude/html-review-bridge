@@ -1,6 +1,10 @@
+import { execFile } from 'node:child_process';
 import { BrowserWindow, desktopCapturer, nativeImage, screen, systemPreferences } from 'electron';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { Rect } from '@html-review-bridge/core';
+
+const execFileAsync = promisify(execFile);
 
 export interface ActiveSnapshot {
   displayId: number;
@@ -9,6 +13,48 @@ export interface ActiveSnapshot {
   dataUrl: string;
   imageWidth: number;
   imageHeight: number;
+  windowTitleHint?: string | null;
+  windowBounds?: Rect | null;
+}
+
+/**
+ * Lightweight best-effort lookup of the frontmost application's window title and size
+ * so reviewers can re-check responsive issues at the exact same window width.
+ */
+async function getFrontmostWindowInfo(): Promise<{ title: string | null; bounds: Rect | null }> {
+  if (process.platform !== 'darwin') {
+    return { title: null, bounds: null };
+  }
+  try {
+    const script = [
+      'tell application "System Events"',
+      'set fp to first application process whose frontmost is true',
+      'set appName to name of fp',
+      'if (count of windows of fp) > 0 then',
+      'set w to front window of fp',
+      'set winTitle to name of w',
+      'set pos to position of w',
+      'set sz to size of w',
+      'return (item 1 of pos) & "," & (item 2 of pos) & "," & (item 1 of sz) & "," & (item 2 of sz) & "|" & appName & " — " & winTitle',
+      'end if',
+      'end tell'
+    ].join('\n');
+    const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 350 });
+    const trimmed = stdout.trim();
+    const pipeIdx = trimmed.indexOf('|');
+    if (pipeIdx === -1) return { title: null, bounds: null };
+    const nums = trimmed.slice(0, pipeIdx).split(',').map((s) => Number(s.trim()));
+    const title = trimmed.slice(pipeIdx + 1).trim() || null;
+    if (nums.length === 4 && nums.every((n) => Number.isFinite(n)) && nums[2] > 50 && nums[3] > 50) {
+      return {
+        title,
+        bounds: { x: nums[0], y: nums[1], width: nums[2], height: nums[3] }
+      };
+    }
+    return { title, bounds: null };
+  } catch {
+    return { title: null, bounds: null };
+  }
 }
 
 export function getScreenPermissionStatus(): 'granted' | 'denied' | 'not-determined' | 'unknown' {
@@ -23,15 +69,19 @@ export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot> {
   const display = screen.getDisplayNearestPoint(cursor);
   const { width, height } = display.size;
   const scaleFactor = display.scaleFactor || 1;
+  const frontWinPromise = getFrontmostWindowInfo();
 
   try {
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: {
-        width: Math.round(width * scaleFactor),
-        height: Math.round(height * scaleFactor)
-      }
-    });
+    const [sources, frontWin] = await Promise.all([
+      desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: {
+          width: Math.round(width * scaleFactor),
+          height: Math.round(height * scaleFactor)
+        }
+      }),
+      frontWinPromise
+    ]);
 
     const matched =
       sources.find((s) => s.display_id === String(display.id)) ??
@@ -46,7 +96,9 @@ export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot> {
           scaleFactor,
           dataUrl: matched.thumbnail.toDataURL(),
           imageWidth: size.width,
-          imageHeight: size.height
+          imageHeight: size.height,
+          windowTitleHint: frontWin.title,
+          windowBounds: frontWin.bounds
         };
       }
     }
@@ -54,13 +106,16 @@ export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot> {
     // Fall through to live transparent overlay without frozen screenshot
   }
 
+  const frontWin = await frontWinPromise;
   return {
     displayId: display.id,
     displayBounds: { ...display.bounds },
     scaleFactor,
     dataUrl: '',
     imageWidth: 0,
-    imageHeight: 0
+    imageHeight: 0,
+    windowTitleHint: frontWin.title,
+    windowBounds: frontWin.bounds
   };
 }
 

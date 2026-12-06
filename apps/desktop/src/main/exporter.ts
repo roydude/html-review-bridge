@@ -83,12 +83,27 @@ export function exportBundleToFolder(
   const imagePaths: string[] = [];
   for (const comment of bundle.includedComments) {
     const relImg = bundle.imageRelativePaths[comment.id];
-    if (!relImg || !comment.capture) continue;
-    const src = store.resolveCapturePath(sessionId, comment.capture.contextPngPath);
-    if (!existsSync(src)) continue;
-    const dst = path.join(outputDir, relImg);
-    copyFileSync(src, dst);
-    imagePaths.push(dst);
+    if (relImg && comment.capture) {
+      const src = store.resolveCapturePath(sessionId, comment.capture.contextPngPath);
+      if (existsSync(src)) {
+        const dst = path.join(outputDir, relImg);
+        copyFileSync(src, dst);
+        imagePaths.push(dst);
+      }
+    }
+    const refRels = bundle.attachmentRelativePaths?.[comment.id];
+    if (refRels && comment.attachments) {
+      comment.attachments.forEach((att, idx) => {
+        const relAtt = refRels[idx];
+        if (!relAtt) return;
+        const src = store.resolveCapturePath(sessionId, att.contextPngPath);
+        if (existsSync(src)) {
+          const dst = path.join(outputDir, relAtt);
+          copyFileSync(src, dst);
+          imagePaths.push(dst);
+        }
+      });
+    }
   }
 
   const includedCommentIds = bundle.includedComments.map((c) => c.id);
@@ -195,10 +210,22 @@ export async function exportBundleToZip(
 
     for (const comment of bundle.includedComments) {
       const relImg = bundle.imageRelativePaths[comment.id];
-      if (!relImg || !comment.capture) continue;
-      const src = store.resolveCapturePath(sessionId, comment.capture.contextPngPath);
-      if (existsSync(src)) {
-        archive.file(src, { name: relImg });
+      if (relImg && comment.capture) {
+        const src = store.resolveCapturePath(sessionId, comment.capture.contextPngPath);
+        if (existsSync(src)) {
+          archive.file(src, { name: relImg });
+        }
+      }
+      const refRels = bundle.attachmentRelativePaths?.[comment.id];
+      if (refRels && comment.attachments) {
+        comment.attachments.forEach((att, idx) => {
+          const relAtt = refRels[idx];
+          if (!relAtt) return;
+          const src = store.resolveCapturePath(sessionId, att.contextPngPath);
+          if (existsSync(src)) {
+            archive.file(src, { name: relAtt });
+          }
+        });
       }
     }
 

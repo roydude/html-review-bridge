@@ -9,6 +9,9 @@ import type {
   ReviewSession
 } from '@html-review-bridge/core';
 
+export type HubMode = 'floating' | 'docked-right';
+export type PostSendAction = 'verify' | 'resolve' | 'keep';
+
 export interface DesktopState {
   activeSession: ReviewSession | null;
   sessions: ReviewSession[];
@@ -17,6 +20,8 @@ export interface DesktopState {
     shortcut: string;
     theme: 'light' | 'dark';
     language: AppLanguage;
+    hubMode: HubMode;
+    postSendAction: PostSendAction;
     ocrEnabled: boolean;
     excludeAbsolutePaths: boolean;
     exportRootDir: string;
@@ -36,6 +41,13 @@ export interface SnapshotPayload {
   dataUrl: string;
   imageWidth: number;
   imageHeight: number;
+  windowTitleHint?: string | null;
+  windowBounds?: Rect | null;
+}
+
+export interface CapturePreviewResult {
+  primaryDataUrl: string | null;
+  attachmentDataUrls: string[];
 }
 
 declare global {
@@ -49,8 +61,24 @@ declare global {
         body: string;
         tag: CommentTag;
         continueAnnotating: boolean;
+        referenceImageDataUrls?: string[];
       }) => Promise<{ ok: boolean; comment?: CommentRecord }>;
-      addTextComment: (payload: { body: string; tag: CommentTag }) => Promise<{ ok: boolean; comment?: CommentRecord }>;
+      addTextComment: (payload: {
+        body: string;
+        tag: CommentTag;
+        referenceImageDataUrls?: string[];
+      }) => Promise<{ ok: boolean; comment?: CommentRecord }>;
+      updateComment: (
+        commentId: string,
+        patch: {
+          body?: string;
+          tag?: CommentTag;
+          referenceImageDataUrls?: string[];
+          removeCapture?: boolean;
+          clearAttachments?: boolean;
+        }
+      ) => Promise<CommentRecord | null>;
+      getCaptureDataUrl: (commentId: string) => Promise<CapturePreviewResult>;
       openSettings: () => Promise<boolean>;
       attachFile: (filePath: string) => Promise<ReviewSession | null>;
       pickLocalFile: () => Promise<ReviewSession | null>;
@@ -58,13 +86,13 @@ declare global {
       resolveAllOpen: () => Promise<{ count: number }>;
       newSession: () => Promise<ReviewSession>;
       deleteComment: (commentId: string) => Promise<boolean>;
-      copyAllMarkdown: (payload?: { options?: ExportOptions; autoResolve?: boolean } | ExportOptions) =>
+      copyAllMarkdown: (payload?: { options?: ExportOptions; postSendAction?: PostSendAction; autoResolve?: boolean } | ExportOptions) =>
         Promise<{ ok: boolean; count?: number; outputDir?: string }>;
       copySingleComment: (commentId: string) => Promise<{ ok: boolean; hasImage?: boolean; outputDir?: string }>;
       copySingleImage: (commentId: string) => Promise<{ ok: boolean }>;
       previewExport: (options?: ExportOptions) => Promise<ExportBundle | null>;
-      exportFolder: (payload?: { options?: ExportOptions; pickCustomDir?: boolean; autoResolve?: boolean }) => Promise<{ outputDir: string } | null>;
-      exportZip: (payload?: { options?: ExportOptions; autoResolve?: boolean }) => Promise<{ zipPath: string } | null>;
+      exportFolder: (payload?: { options?: ExportOptions; pickCustomDir?: boolean; postSendAction?: PostSendAction; autoResolve?: boolean }) => Promise<{ outputDir: string } | null>;
+      exportZip: (payload?: { options?: ExportOptions; postSendAction?: PostSendAction; autoResolve?: boolean }) => Promise<{ zipPath: string } | null>;
       pickExportRoot: () => Promise<DesktopState['settings'] | null>;
       cleanupExportsNow: () => Promise<{ removedCount: number }>;
       listOrcaAgents: () => Promise<{
@@ -90,6 +118,7 @@ declare global {
         terminalHandle?: string | null;
         options?: ExportOptions;
         customNote?: string;
+        postSendAction?: PostSendAction;
         autoResolve?: boolean;
       }) => Promise<{ ok: boolean; message: string; bundleDir: string }>;
       sendToClaude: (payload: {
@@ -97,6 +126,7 @@ declare global {
         sessionId?: string;
         options?: ExportOptions;
         customNote?: string;
+        postSendAction?: PostSendAction;
         autoResolve?: boolean;
       }) => Promise<{ ok: boolean; message: string; bundleDir: string; isNewConversation?: boolean }>;
       getMcpConfig: () => Promise<{ scriptPath: string; configJson: string }>;
@@ -106,6 +136,7 @@ declare global {
       openExtensionFolder: () => Promise<{ ok: boolean; path?: string }>;
       triggerAnnotate: () => Promise<void>;
       setHubExpanded: (expanded: boolean) => Promise<boolean>;
+      setHubMode: (mode: HubMode, expanded?: boolean) => Promise<boolean>;
       minimizeHubToTray: () => Promise<boolean>;
       hideOnboarding: () => Promise<void>;
       onStateUpdated: (cb: () => void) => () => void;

@@ -61,6 +61,7 @@ export function selectExportComments(
   options: ExportOptions = {}
 ): CommentRecord[] {
   const includeResolved = options.includeResolved ?? false;
+  const includeSent = options.includeSent ?? false;
   const selectedSet = options.selectedCommentIds ? new Set(options.selectedCommentIds) : null;
 
   return comments
@@ -68,6 +69,7 @@ export function selectExportComments(
       if (c.status === 'dismissed') return false;
       if (selectedSet) return selectedSet.has(c.id);
       if (!includeResolved && c.status === 'resolved') return false;
+      if (!includeSent && c.status === 'sent') return false;
       return true;
     })
     .sort((a, b) => a.number - b.number);
@@ -120,8 +122,10 @@ export function generateSingleCommentMarkdown(
     );
   } else if (comment.screenContext) {
     const r = comment.screenContext.selectionRect;
+    const wb = comment.screenContext.windowBounds;
+    const winSuffix = wb ? ` @ ${Math.round(wb.width)}x${Math.round(wb.height)}` : '';
     lines.push(
-      `- ${ko ? '화면 선택 영역' : 'Screen selection'}: (${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})`
+      `- ${ko ? '화면 선택 영역' : 'Screen selection'}: (${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})${winSuffix}`
     );
   }
 
@@ -158,10 +162,16 @@ export function buildExportBundle(
 
   const includedComments = selectExportComments(comments, options);
   const imageRelativePaths: Record<string, string> = {};
+  const attachmentRelativePaths: Record<string, string[]> = {};
 
   includedComments.forEach((c) => {
     if (c.capture) {
       imageRelativePaths[c.id] = `images/comment-${padNum(c.number)}.png`;
+    }
+    if (c.attachments && c.attachments.length > 0) {
+      attachmentRelativePaths[c.id] = c.attachments.map(
+        (_att, idx) => `images/comment-${padNum(c.number)}-ref-${idx + 1}.png`
+      );
     }
   });
 
@@ -205,6 +215,13 @@ export function buildExportBundle(
         ''
       );
     }
+  }
+
+  if (options.customNote?.trim()) {
+    mdLines.push(
+      `> **${ko ? '추가 지침' : 'Additional Instructions'}:** ${options.customNote.trim()}`,
+      ''
+    );
   }
 
   for (const c of includedComments) {
@@ -251,13 +268,16 @@ export function buildExportBundle(
         mdLines.push(`- **${ko ? '창 제목 단서' : 'Window Title Hint'}:** ${sc.windowTitleHint}`);
       }
       const r = sc.selectionRect;
+      const wb = sc.windowBounds;
       if (ko) {
+        const winPart = wb ? ` · 창 크기 \`${Math.round(wb.width)}x${Math.round(wb.height)}\`` : '';
         mdLines.push(
-          `- **화면 위치:** 디스플레이 \`${sc.displayBounds.width}x${sc.displayBounds.height}\` (배율 ${sc.scaleFactor}x) · 선택 영역 \`(${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})\``
+          `- **화면 위치:** 디스플레이 \`${sc.displayBounds.width}x${sc.displayBounds.height}\` (배율 ${sc.scaleFactor}x)${winPart} · 선택 영역 \`(${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})\``
         );
       } else {
+        const winPart = wb ? ` · Window \`${Math.round(wb.width)}x${Math.round(wb.height)}\`` : '';
         mdLines.push(
-          `- **Screen Position:** Display \`${sc.displayBounds.width}x${sc.displayBounds.height}\` (${sc.scaleFactor}x) · Selection \`(${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})\``
+          `- **Screen Position:** Display \`${sc.displayBounds.width}x${sc.displayBounds.height}\` (${sc.scaleFactor}x)${winPart} · Selection \`(${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})\``
         );
       }
     } else if (c.domGeometry) {
@@ -277,6 +297,12 @@ export function buildExportBundle(
     const imgRel = imageRelativePaths[c.id];
     if (imgRel) {
       mdLines.push(`- **${ko ? '캡처' : 'Screenshot'}:** \`${imgRel}\``);
+    }
+    const refRels = attachmentRelativePaths[c.id];
+    if (refRels && refRels.length > 0) {
+      mdLines.push(
+        `- **${ko ? '첨부 참고 이미지' : 'Reference Images'}:** ${refRels.map((p) => `\`${p}\``).join(', ')}`
+      );
     }
     mdLines.push('');
   }
@@ -335,6 +361,11 @@ export function buildExportBundle(
             height: c.capture?.height ?? null
           }
         : null,
+      attachments: (attachmentRelativePaths[c.id] ?? []).map((relFile, idx) => ({
+        relativeFile: relFile,
+        width: c.attachments?.[idx]?.width ?? null,
+        height: c.attachments?.[idx]?.height ?? null
+      })),
       createdAt: c.createdAt,
       updatedAt: c.updatedAt
     }))
@@ -349,6 +380,7 @@ export function buildExportBundle(
     reviewMd,
     reviewJson,
     includedComments,
-    imageRelativePaths
+    imageRelativePaths,
+    attachmentRelativePaths
   };
 }

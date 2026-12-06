@@ -271,4 +271,26 @@ describe('unified Markdown + JSON export bundle', () => {
     const singleKo = generateSingleCommentMarkdown(session, comments[0], true, null, 'ko');
     expect(singleKo).toContain('[HTML 요소 참조]');
   });
+
+  it('excludes sent (Verify queue) comments from next default export and includes customNote & windowBounds', () => {
+    const withSentAndBounds: CommentRecord[] = [
+      { ...comments[0], status: 'sent', sentAt: '2026-12-06T01:00:00Z' },
+      {
+        ...comments[1],
+        screenContext: {
+          ...comments[1].screenContext!,
+          windowBounds: { x: 100, y: 50, width: 1280, height: 840 }
+        }
+      }
+    ];
+    const bundle = buildExportBundle(session, withSentAndBounds, {
+      excludeAbsolutePaths: true,
+      customNote: 'Keep existing color tokens and verify at 1280px width'
+    });
+    expect(bundle.includedComments).toHaveLength(1);
+    expect(bundle.includedComments[0].id).toBe('c2');
+    expect(bundle.reviewMd).toContain('Additional Instructions:');
+    expect(bundle.reviewMd).toContain('Keep existing color tokens');
+    expect(bundle.reviewMd).toContain('Window `1280x840`');
+  });
 });

@@ -2,6 +2,24 @@
 
 All notable changes to **HTML Review Bridge** are documented in this file.
 
+## [v1.1.0] - 2026-12-06
+
+Verification-first visual QA workflow and major Floating HUD & composer ergonomics upgrade, directly shaped by Product Hunt community and dogfooding feedback.
+
+### Highlights
+
+- **Verification-First Lifecycle (`Open → Verify → Resolved`):** Delivering or copying comments now moves them into a **Verify (`sent`)** queue by default instead of immediately closing them. Sent comments are excluded from the next batch export (no duplicate handoffs) while staying pinned in the drawer—with their original crop and window dimensions—until you inspect the fix and cross them off yourself. Auto-cleanup waits until human resolution.
+- **Original Crop Thumbnails & Lightbox Compare:** Every open/verify card displays its original cropped screenshot (with coral selection overlay) right inside the drawer. Click to expand full-size for side-by-side comparison and cross off directly from the lightbox.
+- **Captured Window/Viewport Dimensions Badge:** Captures and displays the frontmost window/viewport width × height (e.g. `1280×840`) on each card and in `review.md` so you can re-check responsive bugs at the exact same window width.
+- **Right-Edge Side-Dock Drawer ↔ Free Floating Mode:** Switch between free-floating draggable pill and a flush right-edge slide-out drawer tab with one click—or drag the pill to the right screen edge to snap-dock magnetically. Minimizing (`-`) still tucks cleanly into the top menu bar.
+- **Inline Comment Editing & Reference Image Paste/Upload:** Edit any comment's text, tag, or attachments inline (`Pencil` button), and paste clipboard images (`⌘V` / `Ctrl+V`) or upload reference photos inside the capture popover, inline note composer, and editor.
+- **Draggable Capture Popover:** Grab the top handle bar of the screen-capture comment popover to move it out of the way of whatever you're inspecting.
+- **Streamlined Toolbar & Product-Icon Delivery Panel:**
+  - Far-left `RefreshCw` button starts a fresh session; far-right accented `MessageSquarePlus` button lets you drop capture-free comments immediately.
+  - Delivery tabs now use crisp product icons (Orca, Claude Code, Copy & Save) with instant hover tooltips.
+  - Added an optional **Additional Instructions** textarea in the delivery panel (included in Orca/Claude prompts and `review.md`).
+- **MCP `mark_ready_for_verify` Tool:** Agents connected over local `stdio` MCP can flag items ready for human visual verification with a concise `agentNote` shown on the card, plus English-default MCP tool responses.
+
 ## [v1.0.0] - 2026-12-05
 
 Initial public release of **HTML Review Bridge** — a local-first macOS & Windows menu-bar utility (plus optional Chrome/Edge DOM Booster) for leaving visual HTML review comments directly in your browser and handing them off to AI coding agents.
