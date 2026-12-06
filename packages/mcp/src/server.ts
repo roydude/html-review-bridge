@@ -11,12 +11,12 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
 
   const server = new McpServer({
     name: 'html-review-bridge',
-    version: '1.0.0'
+    version: '1.1.0'
   });
 
   server.tool(
     'list_review_sessions',
-    'List local HTML Review Bridge sessions and their open/reconfirm/resolved comment counts.',
+    'List local HTML Review Bridge sessions and their open/sent/reconfirm/resolved comment counts.',
     {},
     async () => {
       const sessions = repo.listSessions();
@@ -36,18 +36,20 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
     'Get structured review comments (Markdown summary + sanitized JSON metadata) for a session. Defaults to the currently active review session.',
     {
       sessionId: z.string().optional().describe('Target review session ID. Omit to use the active session.'),
+      includeSent: z.boolean().optional().default(true).describe('Include comments in Verify (sent) status.'),
       includeResolved: z.boolean().optional().default(false).describe('Include already resolved comments.')
     },
-    async ({ sessionId, includeResolved }) => {
+    async ({ sessionId, includeSent, includeResolved }) => {
       const found = repo.resolveSession(sessionId);
       if (!found) {
         return {
-          content: [{ type: 'text', text: '활성화된 검토 세션이 없습니다. HTML Review Bridge에서 먼저 코멘트를 남겨 주세요.' }]
+          content: [{ type: 'text', text: 'No active review session found. Leave a comment in HTML Review Bridge first.' }]
         };
       }
 
       const bundle = buildExportBundle(found.session, found.comments, {
         excludeAbsolutePaths: true,
+        includeSent,
         includeResolved
       });
 
@@ -73,7 +75,7 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
     async ({ sessionId, commentId, commentNumber }) => {
       const found = repo.resolveSession(sessionId);
       if (!found) {
-        return { content: [{ type: 'text', text: '검토 세션을 찾을 수 없습니다.' }] };
+        return { content: [{ type: 'text', text: 'Review session not found.' }] };
       }
       const comment = commentId
         ? found.comments.find((c) => c.id === commentId)
@@ -82,22 +84,22 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
         : found.comments[0];
 
       if (!comment) {
-        return { content: [{ type: 'text', text: '해당 코멘트를 찾을 수 없습니다.' }] };
+        return { content: [{ type: 'text', text: 'Comment not found.' }] };
       }
       if (!comment.capture?.contextPngPath) {
-        return { content: [{ type: 'text', text: `#${comment.number} 코멘트에 저장된 캡처 이미지가 없습니다.` }] };
+        return { content: [{ type: 'text', text: `Comment #${comment.number} does not have a saved screenshot.` }] };
       }
 
       const base64 = repo.readCapturePngBase64(found.session.id, comment.capture.contextPngPath);
       if (!base64) {
-        return { content: [{ type: 'text', text: `캡처 파일을 읽을 수 없습니다: ${comment.capture.contextPngPath}` }] };
+        return { content: [{ type: 'text', text: `Could not read capture file: ${comment.capture.contextPngPath}` }] };
       }
 
       return {
         content: [
           {
             type: 'text',
-            text: `#${comment.number} (${comment.id}) 캡처 이미지 — 코멘트: ${comment.body}`
+            text: `#${comment.number} (${comment.id}) screenshot — Comment: ${comment.body}`
           },
           {
             type: 'image',
@@ -110,22 +112,46 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
   );
 
   server.tool(
-    'resolve_comment',
-    'Mark a review comment as resolved after applying the requested fix.',
+    'mark_ready_for_verify',
+    'Mark a review comment as fixed by the agent and awaiting human visual verification (keeps original crop pinned in the Verify queue).',
     {
-      commentId: z.string().describe('The exact comment ID to mark as resolved.'),
-      note: z.string().optional().describe('Optional concise note describing what was changed.')
+      commentId: z.string().describe('The exact comment ID to mark ready for verification.'),
+      note: z.string().optional().describe('Concise summary of what was fixed so the reviewer knows what to check.')
     },
     async ({ commentId, note }) => {
-      const updated = repo.updateCommentStatus(commentId, 'resolved', note);
+      const updated = repo.updateCommentStatus(commentId, 'sent', note);
       if (!updated) {
-        return { content: [{ type: 'text', text: `코멘트를 찾을 수 없습니다: ${commentId}` }] };
+        return { content: [{ type: 'text', text: `Comment not found: ${commentId}` }] };
       }
       return {
         content: [
           {
             type: 'text',
-            text: `코멘트 #${updated.number} (${updated.id}) 상태를 resolved로 변경했습니다.`
+            text: `Comment #${updated.number} (${updated.id}) moved to Verify queue (sent) awaiting human visual check.`
+          }
+        ]
+      };
+    }
+  );
+
+  server.tool(
+    'resolve_comment',
+    'Mark a review comment as resolved (or optionally sent/verify) after applying the requested fix.',
+    {
+      commentId: z.string().describe('The exact comment ID to update.'),
+      note: z.string().optional().describe('Optional concise note describing what was changed.'),
+      status: z.enum(['sent', 'resolved']).optional().default('resolved').describe('Target status: use "sent" to keep it in Verify queue for human check, or "resolved" to close it.')
+    },
+    async ({ commentId, note, status }) => {
+      const updated = repo.updateCommentStatus(commentId, status, note);
+      if (!updated) {
+        return { content: [{ type: 'text', text: `Comment not found: ${commentId}` }] };
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Updated comment #${updated.number} (${updated.id}) status to ${updated.status}.`
           }
         ]
       };

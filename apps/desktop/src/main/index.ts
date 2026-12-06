@@ -12,13 +12,14 @@ import {
   shell,
   Tray
 } from 'electron';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildExportBundle,
   fileUrlToLocalPath,
   type AppLanguage,
+  type CaptureAsset,
   type CommentStatus,
   type CommentTag,
   type ExportOptions,
@@ -41,7 +42,7 @@ import {
   getScreenPermissionStatus,
   type ActiveSnapshot
 } from './overlay.js';
-import { ReviewStore } from './store.js';
+import { ReviewStore, type HubMode, type PostSendAction } from './store.js';
 import { DocumentWatcher } from './watcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -131,14 +132,60 @@ function createTrayIcon(): Electron.NativeImage {
   return nativeImage.createEmpty();
 }
 
-const HUB_COLLAPSED = { width: 224, height: 92 };
-const HUB_EXPANDED = { width: 440, height: 650 };
+const HUB_FLOATING_COLLAPSED = { width: 266, height: 92 };
+const HUB_FLOATING_EXPANDED = { width: 448, height: 676 };
+const HUB_DOCKED_COLLAPSED = { width: 58, height: 186 };
+const HUB_DOCKED_EXPANDED_WIDTH = 452;
+
+let hubExpandedState = false;
+let suppressEdgeSnap = false;
+
+function saveDataUrlsAsAttachments(
+  sessionId: string,
+  commentId: string,
+  dataUrls?: string[]
+): CaptureAsset[] {
+  if (!Array.isArray(dataUrls) || dataUrls.length === 0) return [];
+  const saved: CaptureAsset[] = [];
+  dataUrls.slice(0, 4).forEach((url, idx) => {
+    if (typeof url !== 'string' || !url.startsWith('data:image/')) return;
+    const img = nativeImage.createFromDataURL(url);
+    if (img.isEmpty()) return;
+    const pngName = store.saveAttachmentPng(sessionId, commentId, idx + 1, img.toPNG());
+    const sz = img.getSize();
+    saved.push({ contextPngPath: pngName, width: sz.width, height: sz.height });
+  });
+  return saved;
+}
+
+function resolvePostSendAction(
+  overrideAction?: PostSendAction,
+  legacyAutoResolve?: boolean
+): PostSendAction {
+  if (overrideAction) return overrideAction;
+  if (typeof legacyAutoResolve === 'boolean') {
+    return legacyAutoResolve ? 'resolve' : store.getSettings().postSendAction ?? 'verify';
+  }
+  return store.getSettings().postSendAction ?? 'verify';
+}
+
+function applyPostSendAction(commentIds: string[], action: PostSendAction): void {
+  if (commentIds.length === 0) return;
+  if (action === 'resolve') {
+    store.resolveComments(commentIds);
+    store.cleanupExportedBundles({ ignoreGrace: false });
+  } else if (action === 'verify') {
+    store.markCommentsSent(commentIds);
+  }
+}
 
 function updateTrayBadge(): void {
   if (!tray) return;
   const active = store?.getActiveSession();
   const count = active
-    ? store.getComments(active.id).filter((c) => c.status === 'open' || c.status === 'needs_reconfirm').length
+    ? store
+        .getComments(active.id)
+        .filter((c) => c.status === 'open' || c.status === 'sent' || c.status === 'needs_reconfirm').length
     : 0;
   const lang = store?.getSettings().language ?? 'en';
   // Keep macOS Menu Bar clean (crisp template icon only; show count in tooltip)
@@ -148,8 +195,8 @@ function updateTrayBadge(): void {
   if (count > 0) {
     tray.setToolTip(
       lang === 'ko'
-        ? `HTML Review Bridge (열림 코멘트 ${count}건)`
-        : `HTML Review Bridge (${count} open)`
+        ? `HTML Review Bridge (진행 중 코멘트 ${count}건)`
+        : `HTML Review Bridge (${count} active)`
     );
   } else {
     tray.setToolTip('HTML Review Bridge');
@@ -168,19 +215,47 @@ function notifyHubUpdated(): void {
   broadcastStateUpdated();
 }
 
-function resizeHubWindow(expanded: boolean): void {
+function layoutHubWindow(expanded: boolean, modeOverride?: HubMode): void {
   if (!hubWindow || hubWindow.isDestroyed()) return;
+  hubExpandedState = expanded;
+  const mode = modeOverride ?? store.getSettings().hubMode ?? 'floating';
   const cur = hubWindow.getBounds();
   const display = screen.getDisplayMatching(cur);
   const wa = display.workArea;
-  const target = expanded ? HUB_EXPANDED : HUB_COLLAPSED;
 
-  // Anchor to current bottom-right corner so dragged position persists across collapse/expand
-  const anchorRight = cur.x + cur.width;
-  const anchorBottom = cur.y + cur.height;
-  const x = Math.min(Math.max(wa.x + 8, anchorRight - target.width), wa.x + wa.width - target.width - 8);
-  const y = Math.min(Math.max(wa.y + 8, anchorBottom - target.height), wa.y + wa.height - target.height - 8);
-  hubWindow.setBounds({ x: Math.round(x), y: Math.round(y), width: target.width, height: target.height }, false);
+  suppressEdgeSnap = true;
+  if (mode === 'docked-right') {
+    if (expanded) {
+      const h = Math.min(760, Math.max(540, wa.height - 24));
+      const x = wa.x + wa.width - HUB_DOCKED_EXPANDED_WIDTH;
+      const y = wa.y + Math.round((wa.height - h) / 2);
+      hubWindow.setMovable(false);
+      hubWindow.setBounds({ x: Math.round(x), y: Math.round(y), width: HUB_DOCKED_EXPANDED_WIDTH, height: Math.round(h) }, false);
+    } else {
+      const x = wa.x + wa.width - HUB_DOCKED_COLLAPSED.width;
+      const centerY = cur.y + Math.round(cur.height / 2);
+      const y = Math.min(
+        Math.max(wa.y + 32, centerY - Math.round(HUB_DOCKED_COLLAPSED.height / 2)),
+        wa.y + wa.height - HUB_DOCKED_COLLAPSED.height - 32
+      );
+      hubWindow.setMovable(false);
+      hubWindow.setBounds(
+        { x: Math.round(x), y: Math.round(y), width: HUB_DOCKED_COLLAPSED.width, height: HUB_DOCKED_COLLAPSED.height },
+        false
+      );
+    }
+  } else {
+    const target = expanded ? HUB_FLOATING_EXPANDED : HUB_FLOATING_COLLAPSED;
+    hubWindow.setMovable(true);
+    const anchorRight = cur.x + cur.width;
+    const anchorBottom = cur.y + cur.height;
+    const x = Math.min(Math.max(wa.x + 12, anchorRight - target.width), wa.x + wa.width - target.width - 18);
+    const y = Math.min(Math.max(wa.y + 12, anchorBottom - target.height), wa.y + wa.height - target.height - 18);
+    hubWindow.setBounds({ x: Math.round(x), y: Math.round(y), width: target.width, height: target.height }, false);
+  }
+  setTimeout(() => {
+    suppressEdgeSnap = false;
+  }, 180);
 }
 
 function showOrUpdateHub(expanded = false): void {
@@ -192,18 +267,32 @@ function showOrUpdateHub(expanded = false): void {
   }
 
   const display = screen.getPrimaryDisplay();
-  const target = expanded ? HUB_EXPANDED : HUB_COLLAPSED;
+  const mode = store.getSettings().hubMode ?? 'floating';
+  const wa = display.workArea;
+  const initRect =
+    mode === 'docked-right'
+      ? {
+          x: wa.x + wa.width - HUB_DOCKED_COLLAPSED.width,
+          y: wa.y + Math.round((wa.height - HUB_DOCKED_COLLAPSED.height) / 2),
+          width: HUB_DOCKED_COLLAPSED.width,
+          height: HUB_DOCKED_COLLAPSED.height
+        }
+      : {
+          x: wa.x + wa.width - HUB_FLOATING_COLLAPSED.width - 18,
+          y: wa.y + wa.height - HUB_FLOATING_COLLAPSED.height - 18,
+          width: HUB_FLOATING_COLLAPSED.width,
+          height: HUB_FLOATING_COLLAPSED.height
+        };
+
+  hubExpandedState = expanded;
   hubWindow = new BrowserWindow({
-    x: display.workArea.x + display.workArea.width - target.width - 18,
-    y: display.workArea.y + display.workArea.height - target.height - 18,
-    width: target.width,
-    height: target.height,
+    ...initRect,
     transparent: true,
     frame: false,
     hasShadow: false,
     skipTaskbar: true,
     resizable: false,
-    movable: true,
+    movable: mode === 'floating',
     alwaysOnTop: true,
     webPreferences: {
       preload: PRELOAD_PATH,
@@ -211,6 +300,25 @@ function showOrUpdateHub(expanded = false): void {
       sandbox: true,
       nodeIntegration: false
     }
+  });
+
+  // Magnetic right-edge snap: dragging floating pill flush to right screen edge docks it cleanly
+  let moveTimer: ReturnType<typeof setTimeout> | null = null;
+  hubWindow.on('moved', () => {
+    if (suppressEdgeSnap || hubExpandedState || !hubWindow || hubWindow.isDestroyed()) return;
+    if ((store.getSettings().hubMode ?? 'floating') !== 'floating') return;
+    if (moveTimer) clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => {
+      if (!hubWindow || hubWindow.isDestroyed() || hubExpandedState) return;
+      const cur = hubWindow.getBounds();
+      const disp = screen.getDisplayMatching(cur);
+      const area = disp.workArea;
+      if (cur.x + cur.width >= area.x + area.width - 8) {
+        store.updateSettings({ hubMode: 'docked-right' });
+        layoutHubWindow(false, 'docked-right');
+        notifyHubUpdated();
+      }
+    }, 140);
   });
 
   hubWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -362,14 +470,20 @@ function registerIpcHandlers(): void {
     'hrb:save-screen-comment',
     async (
       _evt,
-      payload: { selectionRect: Rect; body: string; tag: CommentTag; continueAnnotating: boolean }
+      payload: {
+        selectionRect: Rect;
+        body: string;
+        tag: CommentTag;
+        continueAnnotating: boolean;
+        referenceImageDataUrls?: string[];
+      }
     ) => {
       if (!currentSnapshot) return { ok: false };
       const session = store.getActiveSession() ?? store.createScreenSession();
       const cropped = cropSnapshotWithContext(currentSnapshot, payload.selectionRect);
 
       const commentId = `c_${Date.now()}`;
-      let capture: { contextPngPath: string; width: number; height: number } | null = null;
+      let capture: CaptureAsset | null = null;
       let ocr: { text: string; engine: 'macos-vision' | 'windows-ocr' | 'none'; confidence: number | null } = {
         text: '',
         engine: 'none',
@@ -390,6 +504,11 @@ function registerIpcHandlers(): void {
         }
       }
 
+      const attachments = saveDataUrlsAsAttachments(session.id, commentId, payload.referenceImageDataUrls);
+      if (!capture && attachments.length > 0) {
+        capture = attachments.shift() ?? null;
+      }
+
       const record = store.addComment(session.id, {
         id: commentId,
         captureSource: 'screen_overlay',
@@ -405,9 +524,12 @@ function registerIpcHandlers(): void {
           selectionRect: payload.selectionRect,
           contextCropRect: cropped.contextCropRect,
           highlightNormalizedRect: cropped.highlightNormalizedRect,
+          windowTitleHint: currentSnapshot.windowTitleHint ?? null,
+          windowBounds: currentSnapshot.windowBounds ?? null,
           ocr
         },
-        capture
+        capture,
+        attachments: attachments.length > 0 ? attachments : null
       });
 
       if (!payload.continueAnnotating) {
@@ -421,11 +543,15 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'hrb:add-text-comment',
-    (_evt, payload: { body: string; tag: CommentTag }) => {
+    (_evt, payload: { body: string; tag: CommentTag; referenceImageDataUrls?: string[] }) => {
       const text = payload.body?.trim();
       if (!text) return { ok: false };
       const session = store.getActiveSession() ?? store.createScreenSession();
+      const commentId = `c_${Date.now()}`;
+      const savedRefs = saveDataUrlsAsAttachments(session.id, commentId, payload.referenceImageDataUrls);
+      const primaryCapture = savedRefs.shift() ?? null;
       const record = store.addComment(session.id, {
+        id: commentId,
         captureSource: 'screen_overlay',
         targetType: 'pin',
         status: 'open',
@@ -433,12 +559,79 @@ function registerIpcHandlers(): void {
         body: text,
         documentHashAtCreation: session.contentHash,
         screenContext: null,
-        capture: null
+        capture: primaryCapture,
+        attachments: savedRefs.length > 0 ? savedRefs : null
       });
       notifyHubUpdated();
       return { ok: true, comment: record };
     }
   );
+
+  ipcMain.handle(
+    'hrb:update-comment',
+    (
+      _evt,
+      commentId: string,
+      patch: {
+        body?: string;
+        tag?: CommentTag;
+        referenceImageDataUrls?: string[];
+        removeCapture?: boolean;
+        clearAttachments?: boolean;
+      }
+    ) => {
+      const active = store.getActiveSession();
+      if (!active) return null;
+      const existing = store.getComments(active.id).find((c) => c.id === commentId);
+      if (!existing) return null;
+
+      let nextCapture = patch.removeCapture ? null : existing.capture;
+      let nextAttachments = patch.clearAttachments ? [] : [...(existing.attachments ?? [])];
+
+      const newlySaved = saveDataUrlsAsAttachments(active.id, existing.id, patch.referenceImageDataUrls);
+      if (!nextCapture && newlySaved.length > 0) {
+        nextCapture = newlySaved.shift() ?? null;
+      }
+      if (newlySaved.length > 0) {
+        nextAttachments = [...nextAttachments, ...newlySaved];
+      }
+
+      const updated = store.updateComment(commentId, {
+        body: patch.body !== undefined ? patch.body.trim() : undefined,
+        tag: patch.tag,
+        capture: nextCapture,
+        attachments: nextAttachments.length > 0 ? nextAttachments : null
+      });
+      notifyHubUpdated();
+      return updated;
+    }
+  );
+
+  ipcMain.handle('hrb:get-capture-data-url', (_evt, commentId: string) => {
+    const active = store.getActiveSession();
+    if (!active) return { primaryDataUrl: null, attachmentDataUrls: [] };
+    const comment = store.getComments(active.id).find((c) => c.id === commentId);
+    if (!comment) return { primaryDataUrl: null, attachmentDataUrls: [] };
+
+    const toDataUrl = (pngName?: string | null): string | null => {
+      if (!pngName) return null;
+      const fullPath = store.resolveCapturePath(active.id, pngName);
+      if (!existsSync(fullPath)) return null;
+      try {
+        const b64 = readFileSync(fullPath).toString('base64');
+        return `data:image/png;base64,${b64}`;
+      } catch {
+        return null;
+      }
+    };
+
+    const primaryDataUrl = toDataUrl(comment.capture?.contextPngPath);
+    const attachmentDataUrls = (comment.attachments ?? [])
+      .map((att) => toDataUrl(att.contextPngPath))
+      .filter((u): u is string => Boolean(u));
+
+    return { primaryDataUrl, attachmentDataUrls };
+  });
 
   ipcMain.handle('hrb:open-settings', () => {
     openOnboardingWindow();
@@ -500,28 +693,33 @@ function registerIpcHandlers(): void {
     return ok;
   });
 
-  ipcMain.handle('hrb:copy-all-markdown', (_evt, payload?: { options?: ExportOptions; autoResolve?: boolean } | ExportOptions) => {
-    const active = store.getActiveSession();
-    if (!active) return { ok: false };
-    const isWrapped = payload && typeof payload === 'object' && ('options' in payload || 'autoResolve' in payload);
-    const options = isWrapped ? (payload as { options?: ExportOptions }).options : (payload as ExportOptions | undefined);
-    const autoResolve = isWrapped
-      ? ((payload as { autoResolve?: boolean }).autoResolve ?? store.getSettings().autoResolveOnSend)
-      : store.getSettings().autoResolveOnSend;
+  ipcMain.handle(
+    'hrb:copy-all-markdown',
+    (_evt, payload?: { options?: ExportOptions; postSendAction?: PostSendAction; autoResolve?: boolean } | ExportOptions) => {
+      const active = store.getActiveSession();
+      if (!active) return { ok: false };
+      const isWrapped =
+        payload && typeof payload === 'object' && ('options' in payload || 'postSendAction' in payload || 'autoResolve' in payload);
+      const options = isWrapped ? (payload as { options?: ExportOptions }).options : (payload as ExportOptions | undefined);
+      const action = isWrapped
+        ? resolvePostSendAction(
+            (payload as { postSendAction?: PostSendAction }).postSendAction,
+            (payload as { autoResolve?: boolean }).autoResolve
+          )
+        : resolvePostSendAction();
 
-    const lang = store.getSettings().language;
-    const effectiveOptions: ExportOptions = { language: lang, ...options };
-    const exported = exportBundleToFolder(store, active.id, undefined, effectiveOptions, true);
-    const bundle = buildExportBundle(active, store.getComments(active.id), effectiveOptions);
-    const folderLabel = lang === 'ko' ? '첨부 캡처 묶음 폴더' : 'Attached Screenshot Bundle Folder';
-    const withBundleDir = `${bundle.reviewMd}\n---\n- **${folderLabel}:** \`${exported.outputDir}\`\n`;
-    clipboard.writeText(withBundleDir);
-    if (autoResolve && exported.includedCommentIds.length > 0) {
-      store.resolveComments(exported.includedCommentIds);
+      const lang = store.getSettings().language;
+      const effectiveOptions: ExportOptions = { language: lang, ...options };
+      const exported = exportBundleToFolder(store, active.id, undefined, effectiveOptions, true);
+      const bundle = buildExportBundle(active, store.getComments(active.id), effectiveOptions);
+      const folderLabel = lang === 'ko' ? '첨부 캡처 묶음 폴더' : 'Attached Screenshot Bundle Folder';
+      const withBundleDir = `${bundle.reviewMd}\n---\n- **${folderLabel}:** \`${exported.outputDir}\`\n`;
+      clipboard.writeText(withBundleDir);
+      applyPostSendAction(exported.includedCommentIds, action);
+      notifyHubUpdated();
+      return { ok: true, reviewMd: withBundleDir, count: bundle.includedComments.length, outputDir: exported.outputDir };
     }
-    notifyHubUpdated();
-    return { ok: true, reviewMd: withBundleDir, count: bundle.includedComments.length, outputDir: exported.outputDir };
-  });
+  );
 
   ipcMain.handle('hrb:copy-single-comment', (_evt, commentId: string) => {
     const active = store.getActiveSession();
@@ -535,9 +733,7 @@ function registerIpcHandlers(): void {
       store.getSettings().excludeAbsolutePaths
     );
     clipboard.writeText(exported.markdown);
-    if (store.getSettings().autoResolveOnSend) {
-      store.resolveComments([comment.id]);
-    }
+    applyPostSendAction([comment.id], resolvePostSendAction());
     notifyHubUpdated();
     return { ok: true, hasImage: Boolean(exported.imagePath), outputDir: exported.outputDir };
   });
@@ -564,40 +760,40 @@ function registerIpcHandlers(): void {
     });
   });
 
-  ipcMain.handle('hrb:export-folder', async (_evt, payload?: { options?: ExportOptions; pickCustomDir?: boolean; autoResolve?: boolean }) => {
-    const active = store.getActiveSession();
-    if (!active) return null;
-    let targetRoot: string | undefined;
-    if (payload?.pickCustomDir) {
-      const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
-      if (picked.canceled || !picked.filePaths[0]) return null;
-      targetRoot = picked.filePaths[0];
+  ipcMain.handle(
+    'hrb:export-folder',
+    async (_evt, payload?: { options?: ExportOptions; pickCustomDir?: boolean; postSendAction?: PostSendAction; autoResolve?: boolean }) => {
+      const active = store.getActiveSession();
+      if (!active) return null;
+      let targetRoot: string | undefined;
+      if (payload?.pickCustomDir) {
+        const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+        if (picked.canceled || !picked.filePaths[0]) return null;
+        targetRoot = picked.filePaths[0];
+      }
+      const res = exportBundleToFolder(store, active.id, targetRoot, payload?.options, true);
+      applyPostSendAction(res.includedCommentIds, resolvePostSendAction(payload?.postSendAction, payload?.autoResolve));
+      notifyHubUpdated();
+      return res;
     }
-    const res = exportBundleToFolder(store, active.id, targetRoot, payload?.options, true);
-    const shouldResolve = payload?.autoResolve ?? store.getSettings().autoResolveOnSend;
-    if (shouldResolve && res.includedCommentIds.length > 0) {
-      store.resolveComments(res.includedCommentIds);
-    }
-    hubWindow?.webContents.send('hrb:state-updated');
-    return res;
-  });
+  );
 
-  ipcMain.handle('hrb:export-zip', async (_evt, payload?: { options?: ExportOptions; autoResolve?: boolean }) => {
-    const active = store.getActiveSession();
-    if (!active) return null;
-    const picked = await dialog.showSaveDialog({
-      defaultPath: 'review-bundle.zip',
-      filters: [{ name: 'ZIP Archive', extensions: ['zip'] }]
-    });
-    if (picked.canceled || !picked.filePath) return null;
-    const res = await exportBundleToZip(store, active.id, picked.filePath, payload?.options);
-    const shouldResolve = payload?.autoResolve ?? store.getSettings().autoResolveOnSend;
-    if (shouldResolve && res.includedCommentIds.length > 0) {
-      store.resolveComments(res.includedCommentIds);
+  ipcMain.handle(
+    'hrb:export-zip',
+    async (_evt, payload?: { options?: ExportOptions; postSendAction?: PostSendAction; autoResolve?: boolean }) => {
+      const active = store.getActiveSession();
+      if (!active) return null;
+      const picked = await dialog.showSaveDialog({
+        defaultPath: 'review-bundle.zip',
+        filters: [{ name: 'ZIP Archive', extensions: ['zip'] }]
+      });
+      if (picked.canceled || !picked.filePath) return null;
+      const res = await exportBundleToZip(store, active.id, picked.filePath, payload?.options);
+      applyPostSendAction(res.includedCommentIds, resolvePostSendAction(payload?.postSendAction, payload?.autoResolve));
+      notifyHubUpdated();
+      return res;
     }
-    hubWindow?.webContents.send('hrb:state-updated');
-    return res;
-  });
+  );
 
   ipcMain.handle('hrb:pick-export-root', async () => {
     const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
@@ -624,7 +820,15 @@ function registerIpcHandlers(): void {
     'hrb:send-to-orca',
     async (
       _evt,
-      payload: { orcaSessionId: string; kind: 'chat' | 'terminal'; terminalHandle?: string | null; options?: ExportOptions; customNote?: string; autoResolve?: boolean }
+      payload: {
+        orcaSessionId: string;
+        kind: 'chat' | 'terminal';
+        terminalHandle?: string | null;
+        options?: ExportOptions;
+        customNote?: string;
+        postSendAction?: PostSendAction;
+        autoResolve?: boolean;
+      }
     ) => {
       const active = store.getActiveSession();
       const lang = store.getSettings().language;
@@ -636,7 +840,13 @@ function registerIpcHandlers(): void {
         };
       }
 
-      const exported = exportBundleToFolder(store, active.id, undefined, { language: lang, ...payload.options }, true);
+      const exported = exportBundleToFolder(
+        store,
+        active.id,
+        undefined,
+        { language: lang, customNote: payload.customNote, ...payload.options },
+        true
+      );
       const res = await sendBundleToOrca({
         orcaSessionId: payload.orcaSessionId,
         kind: payload.kind,
@@ -649,14 +859,14 @@ function registerIpcHandlers(): void {
       });
 
       if (res.ok) {
-        const shouldResolve = payload.autoResolve ?? store.getSettings().autoResolveOnSend;
-        if (shouldResolve && exported.includedCommentIds.length > 0) {
-          store.resolveComments(exported.includedCommentIds);
-        }
+        applyPostSendAction(
+          exported.includedCommentIds,
+          resolvePostSendAction(payload.postSendAction, payload.autoResolve)
+        );
       } else {
         clipboard.writeText(exported.outputDir);
       }
-      hubWindow?.webContents.send('hrb:state-updated');
+      notifyHubUpdated();
       return res;
     }
   );
@@ -665,7 +875,14 @@ function registerIpcHandlers(): void {
     'hrb:send-to-claude',
     async (
       _evt,
-      payload: { projectPath: string; sessionId?: string; options?: ExportOptions; customNote?: string; autoResolve?: boolean }
+      payload: {
+        projectPath: string;
+        sessionId?: string;
+        options?: ExportOptions;
+        customNote?: string;
+        postSendAction?: PostSendAction;
+        autoResolve?: boolean;
+      }
     ) => {
       const active = store.getActiveSession();
       const lang = store.getSettings().language;
@@ -677,7 +894,13 @@ function registerIpcHandlers(): void {
         };
       }
 
-      const exported = exportBundleToFolder(store, active.id, undefined, { language: lang, ...payload.options }, true);
+      const exported = exportBundleToFolder(
+        store,
+        active.id,
+        undefined,
+        { language: lang, customNote: payload.customNote, ...payload.options },
+        true
+      );
       const res = await sendBundleToClaudeCode({
         projectPath: payload.projectPath || active.projectRootPath || '',
         sessionId: payload.sessionId,
@@ -688,14 +911,14 @@ function registerIpcHandlers(): void {
       });
 
       if (res.ok) {
-        const shouldResolve = payload.autoResolve ?? store.getSettings().autoResolveOnSend;
-        if (shouldResolve && exported.includedCommentIds.length > 0) {
-          store.resolveComments(exported.includedCommentIds);
-        }
+        applyPostSendAction(
+          exported.includedCommentIds,
+          resolvePostSendAction(payload.postSendAction, payload.autoResolve)
+        );
       } else {
         clipboard.writeText(exported.outputDir);
       }
-      hubWindow?.webContents.send('hrb:state-updated');
+      notifyHubUpdated();
       return res;
     }
   );
@@ -721,6 +944,8 @@ function registerIpcHandlers(): void {
         shortcut: string;
         theme: 'light' | 'dark';
         language: AppLanguage;
+        hubMode: HubMode;
+        postSendAction: PostSendAction;
         ocrEnabled: boolean;
         excludeAbsolutePaths: boolean;
         exportRootDir: string;
@@ -731,6 +956,9 @@ function registerIpcHandlers(): void {
       const next = store.updateSettings(patch);
       if (patch.shortcut) {
         registerConfiguredShortcut(next.shortcut);
+      }
+      if (patch.hubMode) {
+        layoutHubWindow(hubExpandedState, next.hubMode);
       }
       updateTrayBadge();
       rebuildTrayMenu();
@@ -763,7 +991,13 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('hrb:trigger-annotate', () => triggerAnnotationMode());
   ipcMain.handle('hrb:set-hub-expanded', (_evt, expanded: boolean) => {
-    resizeHubWindow(expanded);
+    layoutHubWindow(expanded);
+    return true;
+  });
+  ipcMain.handle('hrb:set-hub-mode', (_evt, mode: HubMode, expanded?: boolean) => {
+    store.updateSettings({ hubMode: mode });
+    layoutHubWindow(expanded ?? hubExpandedState, mode);
+    notifyHubUpdated();
     return true;
   });
   ipcMain.handle('hrb:minimize-hub-to-tray', () => {

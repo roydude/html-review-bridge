@@ -5,8 +5,10 @@ import {
   deriveRelativePath,
   normalizeLocalPath,
   type AppLanguage,
+  type CaptureAsset,
   type CommentRecord,
   type CommentStatus,
+  type CommentTag,
   type ReviewSession
 } from '@html-review-bridge/core';
 
@@ -20,10 +22,15 @@ export interface ExportedBundleRecord {
   deleteAfterMs: number | null;
 }
 
+export type HubMode = 'floating' | 'docked-right';
+export type PostSendAction = 'verify' | 'resolve' | 'keep';
+
 export interface DesktopSettings {
   shortcut: string;
   theme: 'light' | 'dark';
   language: AppLanguage;
+  hubMode: HubMode;
+  postSendAction: PostSendAction;
   ocrEnabled: boolean;
   excludeAbsolutePaths: boolean;
   exportRootDir: string;
@@ -51,11 +58,13 @@ function createDefaultState(dataDir: string): PersistedState {
       shortcut: 'CommandOrControl+Shift+A',
       theme: 'light',
       language: 'en',
+      hubMode: 'floating',
+      postSendAction: 'verify',
       ocrEnabled: true,
       excludeAbsolutePaths: true,
       exportRootDir: path.join(dataDir, 'exports'),
       autoCleanupExports: true,
-      autoResolveOnSend: true
+      autoResolveOnSend: false
     }
   };
 }
@@ -288,6 +297,17 @@ export class ReviewStore {
     return fileName;
   }
 
+  saveAttachmentPng(sessionId: string, commentId: string, index: number, pngBuffer: Buffer): string {
+    const dir = path.join(this.capturesRoot, sessionId);
+    mkdirSync(dir, { recursive: true });
+    const fileName = `${commentId}-ref-${index}-${Date.now()}.png`;
+    const fullPath = path.join(dir, fileName);
+    const tmp = `${fullPath}.tmp`;
+    writeFileSync(tmp, pngBuffer);
+    renameSync(tmp, fullPath);
+    return fileName;
+  }
+
   resolveCapturePath(sessionId: string, relativePngName: string): string {
     return path.join(this.capturesRoot, sessionId, path.basename(relativePngName));
   }
@@ -318,13 +338,54 @@ export class ReviewStore {
     return record;
   }
 
+  updateComment(
+    commentId: string,
+    patch: {
+      body?: string;
+      tag?: CommentTag | null;
+      capture?: CaptureAsset | null;
+      attachments?: CaptureAsset[] | null;
+      agentNote?: string | null;
+    }
+  ): CommentRecord | null {
+    const c = this.state.comments.find((item) => item.id === commentId);
+    if (!c) return null;
+    if (patch.body !== undefined) c.body = patch.body;
+    if (patch.tag !== undefined) c.tag = patch.tag;
+    if (patch.capture !== undefined) c.capture = patch.capture;
+    if (patch.attachments !== undefined) c.attachments = patch.attachments;
+    if (patch.agentNote !== undefined) c.agentNote = patch.agentNote;
+    c.updatedAt = new Date().toISOString();
+    this.flush();
+    return c;
+  }
+
   updateCommentStatus(commentId: string, status: CommentStatus): CommentRecord | null {
     const c = this.state.comments.find((item) => item.id === commentId);
     if (!c) return null;
     c.status = status;
+    if (status === 'sent') {
+      c.sentAt = new Date().toISOString();
+    }
     c.updatedAt = new Date().toISOString();
     this.flush();
     return c;
+  }
+
+  markCommentsSent(commentIds: string[]): number {
+    const targetSet = new Set(commentIds);
+    const now = new Date().toISOString();
+    let count = 0;
+    for (const c of this.state.comments) {
+      if (targetSet.has(c.id) && (c.status === 'open' || c.status === 'needs_reconfirm')) {
+        c.status = 'sent';
+        c.sentAt = now;
+        c.updatedAt = now;
+        count += 1;
+      }
+    }
+    if (count > 0) this.flush();
+    return count;
   }
 
   resolveComments(commentIds: string[]): number {
@@ -344,7 +405,7 @@ export class ReviewStore {
 
   resolveAllOpenInSession(sessionId: string): number {
     const ids = this.state.comments
-      .filter((c) => c.sessionId === sessionId && (c.status === 'open' || c.status === 'needs_reconfirm'))
+      .filter((c) => c.sessionId === sessionId && (c.status === 'open' || c.status === 'sent' || c.status === 'needs_reconfirm'))
       .map((c) => c.id);
     return this.resolveComments(ids);
   }
@@ -356,6 +417,12 @@ export class ReviewStore {
     if (removed?.capture?.contextPngPath) {
       const p = this.resolveCapturePath(removed.sessionId, removed.capture.contextPngPath);
       if (existsSync(p)) rmSync(p, { force: true });
+    }
+    if (removed?.attachments) {
+      for (const att of removed.attachments) {
+        const p = this.resolveCapturePath(removed.sessionId, att.contextPngPath);
+        if (existsSync(p)) rmSync(p, { force: true });
+      }
     }
     this.flush();
     return true;

@@ -246,7 +246,7 @@ export function buildAgentHandoffPrompt(
       `검토 묶음 경로: ${bundleDir}`,
       `- review.md와 review.json, images/*.png 캡처를 확인해 각 수정 위치를 파악하고 반영해 주세요.`,
       `- 위치가 모호한 항목은 임의로 변경하지 말고 먼저 확인해 주세요.`,
-      `- 로컬 MCP(html-review-bridge)가 연결되어 있다면 수정 완료 후 resolve_comment로 완료 처리해 주세요.`,
+      `- 로컬 MCP(html-review-bridge)가 연결되어 있다면 수정 완료 후 mark_ready_for_verify로 확인 대기 표시해 주세요.`,
       noteLine
     ]
       .filter(Boolean)
@@ -258,7 +258,7 @@ export function buildAgentHandoffPrompt(
     `Bundle path: ${bundleDir}`,
     `- Inspect review.md, review.json, and images/*.png screenshots to locate and apply each requested change.`,
     `- If any location is ambiguous, ask for confirmation instead of guessing.`,
-    `- If the local html-review-bridge MCP server is connected, call resolve_comment once each item is fixed.`,
+    `- If the local html-review-bridge MCP server is connected, call mark_ready_for_verify (or resolve_comment) once each item is fixed.`,
     noteLine
   ]
     .filter(Boolean)

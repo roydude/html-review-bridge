@@ -65,6 +65,7 @@ export class LocalReviewRepository {
     targetKind: ReviewSession['targetKind'];
     active: boolean;
     openCount: number;
+    sentCount: number;
     reconfirmCount: number;
     resolvedCount: number;
     updatedAt: string;
@@ -82,6 +83,7 @@ export class LocalReviewRepository {
           targetKind: s.targetKind,
           active: s.id === state.activeSessionId,
           openCount: list.filter((c) => c.status === 'open').length,
+          sentCount: list.filter((c) => c.status === 'sent').length,
           reconfirmCount: list.filter((c) => c.status === 'needs_reconfirm').length,
           resolvedCount: list.filter((c) => c.status === 'resolved').length,
           updatedAt: s.updatedAt
@@ -114,7 +116,10 @@ export class LocalReviewRepository {
     if (!target) return null;
     target.status = status;
     if (agentNote && agentNote.trim()) {
-      target.body = `${target.body}\n\n[에이전트 처리 메모] ${agentNote.trim()}`;
+      target.agentNote = agentNote.trim();
+    }
+    if (status === 'sent') {
+      target.sentAt = new Date().toISOString();
     }
     target.updatedAt = new Date().toISOString();
     this.writeState(state);

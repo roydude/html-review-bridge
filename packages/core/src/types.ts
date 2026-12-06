@@ -1,7 +1,7 @@
 export type AppLanguage = 'en' | 'ko';
 export type CaptureSource = 'screen_overlay' | 'dom_booster';
 export type TargetType = 'element' | 'area' | 'pin';
-export type CommentStatus = 'open' | 'resolved' | 'needs_reconfirm' | 'dismissed';
+export type CommentStatus = 'open' | 'sent' | 'needs_reconfirm' | 'resolved' | 'dismissed';
 export type CommentTag = 'copy' | 'layout' | 'data' | 'question';
 
 export interface Rect {
@@ -53,6 +53,7 @@ export interface ScreenOverlayContext {
     confidence: number | null;
   } | null;
   windowTitleHint?: string | null;
+  windowBounds?: Rect | null;
 }
 
 export interface SectionContext {
@@ -121,6 +122,9 @@ export interface CommentRecord {
   elementAnchor?: ElementAnchor | null;
   domGeometry?: DomViewportGeometry | null;
   capture: CaptureAsset | null;
+  attachments?: CaptureAsset[] | null;
+  agentNote?: string | null;
+  sentAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -148,10 +152,12 @@ export interface ReanchorResult {
 export interface ExportOptions {
   excludeAbsolutePaths?: boolean;
   includeResolved?: boolean;
+  includeSent?: boolean;
   includeAgentInstructions?: boolean;
   selectedCommentIds?: string[];
   exportedAt?: string;
   language?: AppLanguage;
+  customNote?: string;
 }
 
 export interface ExportBundle {
@@ -159,6 +165,7 @@ export interface ExportBundle {
   reviewJson: string;
   includedComments: CommentRecord[];
   imageRelativePaths: Record<string, string>;
+  attachmentRelativePaths?: Record<string, string[]>;
 }
 
 export type NativeBridgeMessage =

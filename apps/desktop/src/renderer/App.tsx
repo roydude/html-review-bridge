@@ -1,32 +1,129 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Crosshair,
   FolderOpen,
   Globe,
+  GripHorizontal,
   GripVertical,
   Image as ImageIcon,
+  ImagePlus,
   MessageSquarePlus,
   MessageSquareText,
   Minus,
   Moon,
-  Plus,
+  PackageOpen,
+  PanelRight,
+  Pencil,
+  PictureInPicture2,
+  RefreshCw,
   RotateCcw,
   Send,
   Settings,
   Sun,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
-import type { AppLanguage, CommentTag, ExportBundle, Rect } from '@html-review-bridge/core';
-import type { DesktopState, SnapshotPayload } from './global.d.js';
+import type { AppLanguage, CommentRecord, CommentTag, ExportBundle, Rect } from '@html-review-bridge/core';
+import type { CapturePreviewResult, DesktopState, HubMode, PostSendAction, SnapshotPayload } from './global.d.js';
 import { getCopy, type RendererCopy } from './i18n.js';
 
 const TAG_ORDER: CommentTag[] = ['copy', 'layout', 'data', 'question'];
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
+
+/** Crisp monochrome Orca brand mark (whale fin / silhouette) */
+function OrcaIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M3.5 14.5C5.2 9.8 9.4 6.5 14.4 6.5C17.8 6.5 20.4 8.3 21.5 11.1C19.8 11.4 18.6 12.1 17.8 13.1C16.2 15.1 13.8 16.4 10.6 16.6C8.1 16.8 6.2 17.5 4.4 19C4.9 17.2 4.6 15.8 3.5 14.5Z"
+        fill="currentColor"
+      />
+      <path
+        d="M11.6 7.1C12.1 4.8 13.6 3.5 15.6 3.2C14.8 4.8 14.7 6.1 15.1 7.2"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <ellipse cx="16.1" cy="10.2" rx="1.6" ry="0.9" transform="rotate(-14 16.1 10.2)" fill="var(--hud-bg-strong)" />
+    </svg>
+  );
+}
+
+/** Crisp monochrome Claude Code starburst mark */
+function ClaudeIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 2.5V21.5M2.5 12H21.5M5.3 5.3L18.7 18.7M18.7 5.3L5.3 18.7"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function readFilesAsDataUrls(files: FileList | File[]): Promise<string[]> {
+  const list = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, 4);
+  return Promise.all(
+    list.map(
+      (file) =>
+        new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        })
+    )
+  ).then((arr) => arr.filter((s) => s.startsWith('data:image/')));
+}
+
+async function extractPastedImages(e: React.ClipboardEvent): Promise<string[]> {
+  const items = Array.from(e.clipboardData?.items ?? []);
+  const imageFiles: File[] = [];
+  for (const item of items) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const f = item.getAsFile();
+      if (f) imageFiles.push(f);
+    }
+  }
+  if (imageFiles.length === 0) return [];
+  return readFilesAsDataUrls(imageFiles);
+}
+
+function getCapturedDimensions(c: CommentRecord): { width: number; height: number; isWindow: boolean } | null {
+  if (c.domGeometry?.viewport?.width && c.domGeometry?.viewport?.height) {
+    return {
+      width: Math.round(c.domGeometry.viewport.width),
+      height: Math.round(c.domGeometry.viewport.height),
+      isWindow: true
+    };
+  }
+  if (c.screenContext?.windowBounds?.width && c.screenContext?.windowBounds?.height) {
+    return {
+      width: Math.round(c.screenContext.windowBounds.width),
+      height: Math.round(c.screenContext.windowBounds.height),
+      isWindow: true
+    };
+  }
+  if (c.screenContext?.displayBounds?.width && c.screenContext?.displayBounds?.height) {
+    return {
+      width: Math.round(c.screenContext.displayBounds.width),
+      height: Math.round(c.screenContext.displayBounds.height),
+      isWindow: false
+    };
+  }
+  return null;
+}
 
 function parseShortcutTokens(accelerator: string): string[] {
   return accelerator
@@ -83,9 +180,14 @@ function OverlayView() {
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [selection, setSelection] = useState<Rect | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [composerPos, setComposerPos] = useState<{ x: number; y: number }>({ x: 80, y: 120 });
+  const [popoverDragging, setPopoverDragging] = useState(false);
+  const popoverDragOffset = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const [body, setBody] = useState('');
   const [tag, setTag] = useState<CommentTag>('layout');
+  const [refImages, setRefImages] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const t = getCopy(lang);
 
@@ -99,8 +201,7 @@ function OverlayView() {
       });
     };
     syncState();
-    const unsub = window.hrb.onStateUpdated(syncState);
-    return unsub;
+    return window.hrb.onStateUpdated(syncState);
   }, []);
 
   useEffect(() => {
@@ -109,6 +210,7 @@ function OverlayView() {
         if (composerOpen) {
           setComposerOpen(false);
           setSelection(null);
+          setRefImages([]);
         } else {
           void window.hrb.closeOverlay();
         }
@@ -118,6 +220,22 @@ function OverlayView() {
     return () => window.removeEventListener('keydown', onKey);
   }, [composerOpen]);
 
+  useEffect(() => {
+    if (!popoverDragging) return;
+    const onMove = (e: MouseEvent) => {
+      const nextX = Math.min(Math.max(12, e.clientX - popoverDragOffset.current.dx), window.innerWidth - 360);
+      const nextY = Math.min(Math.max(56, e.clientY - popoverDragOffset.current.dy), window.innerHeight - 190);
+      setComposerPos({ x: nextX, y: nextY });
+    };
+    const onUp = () => setPopoverDragging(false);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [popoverDragging]);
+
   const handleSave = async (continueAnnotating: boolean) => {
     if (!selection || !body.trim() || saving) return;
     setSaving(true);
@@ -125,10 +243,12 @@ function OverlayView() {
       selectionRect: selection,
       body: body.trim(),
       tag,
-      continueAnnotating
+      continueAnnotating,
+      referenceImageDataUrls: refImages.length > 0 ? refImages : undefined
     });
     setSaving(false);
     setBody('');
+    setRefImages([]);
     setSelection(null);
     setComposerOpen(false);
   };
@@ -164,6 +284,12 @@ function OverlayView() {
             : { x: Math.max(0, e.clientX - 60), y: Math.max(0, e.clientY - 30), width: 120, height: 60 };
         setDragStart(null);
         setSelection(finalRect);
+        const preferredX =
+          finalRect.x + finalRect.width + 368 < window.innerWidth
+            ? finalRect.x + finalRect.width + 12
+            : Math.max(16, finalRect.x - 360);
+        const preferredY = Math.min(Math.max(112, finalRect.y), window.innerHeight - 260);
+        setComposerPos({ x: preferredX, y: preferredY });
         setComposerOpen(true);
       }}
     >
@@ -199,21 +325,38 @@ function OverlayView() {
       {composerOpen && selection && (
         <div
           className="composer-card glass-surface"
-          style={{
-            left: Math.min(Math.max(16, selection.x + selection.width + 12), window.innerWidth - 356),
-            top: Math.min(Math.max(112, selection.y), window.innerHeight - 230)
-          }}
+          style={{ left: composerPos.x, top: composerPos.y }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 11.5 }}>
-            <span className="badge badge-coral">{t.overlay.areaCommentBadge}</span>
-            <span style={{ color: 'var(--hud-text-3)' }}>{t.overlay.ocrHint}</span>
+          <div
+            className={`composer-drag-handle ${popoverDragging ? 'dragging' : ''}`}
+            title={t.overlay.dragToMoveTooltip}
+            onMouseDown={(e) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              popoverDragOffset.current = { dx: e.clientX - composerPos.x, dy: e.clientY - composerPos.y };
+              setPopoverDragging(true);
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <GripHorizontal size={14} style={{ color: 'var(--hud-text-3)' }} />
+              <span className="badge badge-coral">{t.overlay.areaCommentBadge}</span>
+            </div>
+            <span style={{ fontSize: 11, color: 'var(--hud-text-3)' }}>{t.overlay.ocrHint}</span>
           </div>
+
           <textarea
             autoFocus
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder={t.overlay.placeholder}
+            onPaste={async (e) => {
+              const imgs = await extractPastedImages(e);
+              if (imgs.length > 0) {
+                e.preventDefault();
+                setRefImages((prev) => [...prev, ...imgs].slice(0, 4));
+              }
+            }}
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                 e.preventDefault();
@@ -224,21 +367,75 @@ function OverlayView() {
               }
             }}
           />
-          <div style={{ display: 'flex', gap: 5, margin: '8px 0 10px' }}>
-            {TAG_ORDER.map((tagKey) => (
-              <button
-                key={tagKey}
-                type="button"
-                className={`btn ${tag === tagKey ? 'btn-cobalt' : ''}`}
-                style={{ padding: '3px 8px', fontSize: 11 }}
-                onClick={() => setTag(tagKey)}
-              >
-                {t.tags[tagKey]}
-              </button>
-            ))}
+
+          {refImages.length > 0 && (
+            <div className="attach-strip">
+              {refImages.map((src, idx) => (
+                <div key={idx} className="attach-thumb">
+                  <img src={src} alt="Attachment" />
+                  <button
+                    type="button"
+                    className="attach-remove"
+                    aria-label="Remove attachment"
+                    onClick={() => setRefImages((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, margin: '8px 0 10px' }}>
+            <div style={{ display: 'flex', gap: 5 }}>
+              {TAG_ORDER.map((tagKey) => (
+                <button
+                  key={tagKey}
+                  type="button"
+                  className={`btn ${tag === tagKey ? 'btn-cobalt' : ''}`}
+                  style={{ padding: '3px 8px', fontSize: 11 }}
+                  onClick={() => setTag(tagKey)}
+                >
+                  {t.tags[tagKey]}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="icon-btn sm"
+              data-tooltip={t.overlay.attachImageTooltip}
+              data-tooltip-align="right"
+              aria-label={t.overlay.attachImageTooltip}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImagePlus size={13} />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                if (e.target.files?.length) {
+                  const imgs = await readFilesAsDataUrls(e.target.files);
+                  if (imgs.length > 0) setRefImages((prev) => [...prev, ...imgs].slice(0, 4));
+                  e.target.value = '';
+                }
+              }}
+            />
           </div>
+
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-            <button type="button" className="btn" onClick={() => { setComposerOpen(false); setSelection(null); }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setComposerOpen(false);
+                setSelection(null);
+                setRefImages([]);
+              }}
+            >
               {t.overlay.cancel}
             </button>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -256,10 +453,79 @@ function OverlayView() {
   );
 }
 
+function CommentCropThumbnail({
+  comment,
+  copy,
+  onOpenLightbox
+}: {
+  comment: CommentRecord;
+  copy: RendererCopy;
+  onOpenLightbox: (dataUrl: string, comment: CommentRecord) => void;
+}) {
+  const [preview, setPreview] = useState<CapturePreviewResult | null>(null);
+  const hasAnyImage = Boolean(comment.capture || (comment.attachments && comment.attachments.length > 0));
+
+  useEffect(() => {
+    if (!hasAnyImage || comment.status === 'resolved') return;
+    let alive = true;
+    void window.hrb.getCaptureDataUrl(comment.id).then((res) => {
+      if (alive) setPreview(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [comment.id, comment.updatedAt, comment.status, hasAnyImage]);
+
+  if (!hasAnyImage || comment.status === 'resolved' || !preview) return null;
+  const primary = preview.primaryDataUrl;
+  const extras = preview.attachmentDataUrls;
+  const hl = comment.screenContext?.highlightNormalizedRect;
+
+  return (
+    <>
+      {primary && (
+        <div
+          className="crop-preview-wrap"
+          onClick={() => onOpenLightbox(primary, comment)}
+          title={copy.hub.zoomCropHint}
+        >
+          <img src={primary} alt={`#${comment.number} capture`} />
+          {hl && (
+            <div
+              className="crop-highlight-box"
+              style={{
+                left: `${Math.max(0, Math.min(1, hl.x)) * 100}%`,
+                top: `${Math.max(0, Math.min(1, hl.y)) * 100}%`,
+                width: `${Math.max(0.02, Math.min(1, hl.width)) * 100}%`,
+                height: `${Math.max(0.02, Math.min(1, hl.height)) * 100}%`
+              }}
+            />
+          )}
+          <span className="crop-zoom-hint">{copy.hub.zoomCropHint}</span>
+        </div>
+      )}
+      {extras.length > 0 && (
+        <div className="attach-strip" style={{ marginBottom: 7 }}>
+          {extras.map((src, i) => (
+            <div
+              key={i}
+              className="attach-thumb"
+              style={{ cursor: 'zoom-in' }}
+              onClick={() => onOpenLightbox(src, comment)}
+            >
+              <img src={src} alt={`Reference ${i + 1}`} />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function FloatingHub() {
   const [state, setState] = useState<DesktopState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'open' | 'needs_reconfirm' | 'resolved'>('all');
+  const [filter, setFilter] = useState<'all' | 'open' | 'sent' | 'resolved'>('all');
   const [exportPreview, setExportPreview] = useState<ExportBundle | null>(null);
   const [exportTab, setExportTab] = useState<'orca' | 'claude' | 'bundle'>('orca');
   const [orcaAgents, setOrcaAgents] = useState<Array<{ orcaSessionId: string; kind: 'chat' | 'terminal'; terminalHandle?: string | null; agent: string; state: string; repo: string; workspace: string; title: string }>>([]);
@@ -267,15 +533,32 @@ function FloatingHub() {
   const [selectedOrcaId, setSelectedOrcaId] = useState('');
   const [claudeProjectPath, setClaudeProjectPath] = useState('');
   const [claudeSessionId, setClaudeSessionId] = useState('');
+  const [customNote, setCustomNote] = useState('');
   const [sending, setSending] = useState(false);
   const [excludeAbs, setExcludeAbs] = useState(true);
-  const [autoResolveOnSend, setAutoResolveOnSend] = useState(true);
+  const [postSendAction, setPostSendAction] = useState<PostSendAction>('verify');
+
+  // Capture-free inline note composer state
   const [textNoteOpen, setTextNoteOpen] = useState(false);
   const [textNoteBody, setTextNoteBody] = useState('');
   const [textNoteTag, setTextNoteTag] = useState<CommentTag>('copy');
+  const [textNoteImages, setTextNoteImages] = useState<string[]>([]);
+  const inlineFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Inline comment edit state (#3)
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editBody, setEditBody] = useState('');
+  const [editTag, setEditTag] = useState<CommentTag>('layout');
+  const [editNewImages, setEditNewImages] = useState<string[]>([]);
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Lightbox crop comparison state
+  const [lightbox, setLightbox] = useState<{ dataUrl: string; comment: CommentRecord } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const lang: AppLanguage = state?.settings.language ?? 'en';
+  const hubMode: HubMode = state?.settings.hubMode ?? 'floating';
+  const isDocked = hubMode === 'docked-right';
   const t = getCopy(lang);
 
   const loadOrcaAgents = async () => {
@@ -292,11 +575,15 @@ function FloatingHub() {
     void window.hrb.setHubExpanded(next);
   };
 
+  const switchHubMode = (nextMode: HubMode) => {
+    void window.hrb.setHubMode(nextMode, drawerOpen);
+  };
+
   const reload = async () => {
     const next = await window.hrb.getState();
     setState(next);
     setExcludeAbs(next.settings.excludeAbsolutePaths);
-    setAutoResolveOnSend(next.settings.autoResolveOnSend);
+    setPostSendAction(next.settings.postSendAction ?? 'verify');
     document.documentElement.lang = next.settings.language ?? 'en';
     document.documentElement.setAttribute('data-hud-theme', next.settings.theme);
   };
@@ -309,10 +596,10 @@ function FloatingHub() {
 
   useEffect(() => {
     if (!exportPreview) return;
-    void window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs }).then((next) => {
+    void window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs, customNote }).then((next) => {
       if (next) setExportPreview(next);
     });
-  }, [lang]);
+  }, [lang, customNote]);
 
   const flash = (msg: string) => {
     setNotice(msg);
@@ -320,26 +607,75 @@ function FloatingHub() {
   };
 
   const comments = state?.comments ?? [];
-  const filtered = comments.filter((c) => (filter === 'all' ? true : c.status === filter));
-  const activeCount = comments.filter((c) => c.status === 'open' || c.status === 'needs_reconfirm').length;
+  const filtered = comments.filter((c) => {
+    if (filter === 'all') return true;
+    if (filter === 'open') return c.status === 'open' || c.status === 'needs_reconfirm';
+    return c.status === filter;
+  });
+  const activeCount = comments.filter((c) => c.status === 'open' || c.status === 'sent' || c.status === 'needs_reconfirm').length;
+  const openCount = comments.filter((c) => c.status === 'open' || c.status === 'needs_reconfirm').length;
+  const verifyCount = comments.filter((c) => c.status === 'sent').length;
+
+  const startEditing = (c: CommentRecord) => {
+    setEditingId(c.id);
+    setEditBody(c.body);
+    setEditTag(c.tag ?? 'layout');
+    setEditNewImages([]);
+  };
+
+  const saveEdit = async () => {
+    if (!editingId || !editBody.trim()) return;
+    await window.hrb.updateComment(editingId, {
+      body: editBody.trim(),
+      tag: editTag,
+      referenceImageDataUrls: editNewImages.length > 0 ? editNewImages : undefined
+    });
+    setEditingId(null);
+    setEditNewImages([]);
+    flash(t.hub.commentUpdatedFlash);
+  };
 
   return (
-    <div className="hub-root">
-      {notice && (
+    <div className={`hub-root ${isDocked ? 'docked-right' : ''}`}>
+      {notice && !isDocked && (
         <div className="glass-surface" style={{ padding: '6px 12px', borderRadius: 999, fontSize: 12 }}>
           {notice}
         </div>
       )}
 
       {drawerOpen && (
-        <section className="drawer-shell glass-surface">
+        <section className={`drawer-shell glass-surface ${isDocked ? 'docked' : ''}`}>
+          {notice && isDocked && (
+            <div
+              style={{
+                padding: '6px 12px',
+                fontSize: 11.5,
+                background: 'var(--cobalt)',
+                color: '#fff',
+                textAlign: 'center'
+              }}
+            >
+              {notice}
+            </div>
+          )}
+
           <div className="drawer-head">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong style={{ fontSize: 13.5 }}>{t.hub.title}</strong>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
                 {state?.extensionConnected && (
                   <span className="badge badge-cobalt">{t.hub.domConnectedBadge}</span>
                 )}
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  data-tooltip={isDocked ? t.hub.undockToFloatTooltip : t.hub.dockToSideTooltip}
+                  data-tooltip-pos="bottom"
+                  aria-label={isDocked ? t.hub.undockToFloatTooltip : t.hub.dockToSideTooltip}
+                  onClick={() => switchHubMode(isDocked ? 'floating' : 'docked-right')}
+                >
+                  {isDocked ? <PictureInPicture2 size={14} /> : <PanelRight size={14} />}
+                </button>
                 <button
                   type="button"
                   className="icon-btn sm"
@@ -373,7 +709,7 @@ function FloatingHub() {
                   aria-label={t.hub.collapseDrawerAria}
                   onClick={() => toggleDrawer(false)}
                 >
-                  <ChevronDown size={15} />
+                  {isDocked ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
                 </button>
               </div>
             </div>
@@ -405,31 +741,37 @@ function FloatingHub() {
               </button>
             </div>
 
+            {/* #4 New Session (RefreshCw) far left | Filters center | #2 Add Comment (accent) far right */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 5 }}>
-              <div style={{ display: 'flex', gap: 5 }}>
-                {(['all', 'open', 'needs_reconfirm', 'resolved'] as const).map((f) => (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  data-tooltip={t.hub.newSessionTooltip}
+                  data-tooltip-pos="bottom"
+                  data-tooltip-align="left"
+                  aria-label={t.hub.newSessionAria}
+                  onClick={async () => {
+                    await window.hrb.newSession();
+                    flash(t.hub.newSessionFlash);
+                  }}
+                >
+                  <RefreshCw size={13} />
+                </button>
+                {(['all', 'open', 'sent', 'resolved'] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
                     className={`btn ${filter === f ? 'btn-cobalt' : ''}`}
-                    style={{ padding: '3px 9px', fontSize: 11 }}
+                    style={{ padding: '3px 8px', fontSize: 11 }}
                     onClick={() => setFilter(f)}
                   >
                     {t.hub.filters[f]}
+                    {f === 'sent' && verifyCount > 0 ? ` ${verifyCount}` : ''}
                   </button>
                 ))}
               </div>
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button
-                  type="button"
-                  className={`icon-btn sm ${textNoteOpen ? 'cobalt' : ''}`}
-                  data-tooltip={t.hub.addNoteTooltip}
-                  data-tooltip-pos="bottom"
-                  aria-label={t.hub.addNoteAria}
-                  onClick={() => setTextNoteOpen((v) => !v)}
-                >
-                  <MessageSquarePlus size={14} />
-                </button>
+              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                 {activeCount > 0 && (
                   <button
                     type="button"
@@ -447,151 +789,116 @@ function FloatingHub() {
                 )}
                 <button
                   type="button"
-                  className="icon-btn sm"
-                  data-tooltip={t.hub.newSessionTooltip}
+                  className={`icon-btn sm ${textNoteOpen ? 'accent' : 'cobalt'}`}
+                  data-tooltip={t.hub.addNoteTooltip}
                   data-tooltip-pos="bottom"
                   data-tooltip-align="right"
-                  aria-label={t.hub.newSessionAria}
-                  onClick={async () => {
-                    await window.hrb.newSession();
-                    flash(t.hub.newSessionFlash);
-                  }}
+                  aria-label={t.hub.addNoteAria}
+                  onClick={() => setTextNoteOpen((v) => !v)}
                 >
-                  <Plus size={14} />
+                  <MessageSquarePlus size={14} />
                 </button>
               </div>
             </div>
           </div>
 
           {exportPreview ? (
-            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', gap: 5 }}>
-                <button
-                  type="button"
-                  className={`btn ${exportTab === 'orca' ? 'btn-cobalt' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 11.5 }}
-                  onClick={() => {
-                    setExportTab('orca');
-                    void loadOrcaAgents();
-                  }}
-                >
-                  {t.hub.tabs.orca}
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${exportTab === 'claude' ? 'btn-cobalt' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 11.5 }}
-                  onClick={() => {
-                    setExportTab('claude');
-                    if (!claudeProjectPath && state?.activeSession?.projectRootPath) {
-                      setClaudeProjectPath(state.activeSession.projectRootPath);
-                    }
-                  }}
-                >
-                  {t.hub.tabs.claude}
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${exportTab === 'bundle' ? 'btn-cobalt' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 11.5 }}
-                  onClick={() => setExportTab('bundle')}
-                >
-                  {t.hub.tabs.bundle}
-                </button>
+            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 9, flex: 1, overflowY: 'auto' }}>
+              {/* #8 Product icon tabs with hover tooltips */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div className="delivery-tabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={exportTab === 'orca'}
+                    className={`delivery-tab-btn ${exportTab === 'orca' ? 'active' : ''}`}
+                    data-tooltip={t.hub.tabs.orca}
+                    data-tooltip-pos="bottom"
+                    data-tooltip-align="left"
+                    aria-label={t.hub.tabs.orca}
+                    onClick={() => {
+                      setExportTab('orca');
+                      void loadOrcaAgents();
+                    }}
+                  >
+                    <OrcaIcon size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={exportTab === 'claude'}
+                    className={`delivery-tab-btn ${exportTab === 'claude' ? 'active' : ''}`}
+                    data-tooltip={t.hub.tabs.claude}
+                    data-tooltip-pos="bottom"
+                    aria-label={t.hub.tabs.claude}
+                    onClick={() => {
+                      setExportTab('claude');
+                      if (!claudeProjectPath && state?.activeSession?.projectRootPath) {
+                        setClaudeProjectPath(state.activeSession.projectRootPath);
+                      }
+                    }}
+                  >
+                    <ClaudeIcon size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={exportTab === 'bundle'}
+                    className={`delivery-tab-btn ${exportTab === 'bundle' ? 'active' : ''}`}
+                    data-tooltip={t.hub.tabs.bundle}
+                    data-tooltip-pos="bottom"
+                    aria-label={t.hub.tabs.bundle}
+                    onClick={() => setExportTab('bundle')}
+                  >
+                    <PackageOpen size={15} />
+                  </button>
+                </div>
+                <span className="badge badge-cobalt">
+                  {exportPreview.includedComments.length} {lang === 'ko' ? '건 선택됨' : 'ready'}
+                </span>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <input
                     type="checkbox"
                     checked={excludeAbs}
                     onChange={async (e) => {
                       const checked = e.target.checked;
                       setExcludeAbs(checked);
-                      const next = await window.hrb.previewExport({ excludeAbsolutePaths: checked });
+                      const next = await window.hrb.previewExport({ excludeAbsolutePaths: checked, customNote });
                       setExportPreview(next);
                     }}
                   />
                   {t.hub.excludeAbsPaths}
                 </label>
-                <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <input
-                    type="checkbox"
-                    checked={autoResolveOnSend}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setAutoResolveOnSend(checked);
-                      void window.hrb.updateSettings({ autoResolveOnSend: checked });
-                    }}
-                  />
-                  {t.hub.autoResolveOnSend}
-                </label>
-              </div>
 
-              {exportTab === 'bundle' && (
-                <>
-                  <div style={{ fontSize: 11, color: 'var(--hud-text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {t.hub.exportRootLabel}: {state?.settings.exportRootDir}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
+                  <span style={{ color: 'var(--hud-text-2)' }}>{t.hub.postSendLabel}</span>
+                  <div className="seg-mini">
+                    {(['verify', 'resolve', 'keep'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={postSendAction === mode ? 'active' : ''}
+                        onClick={() => {
+                          setPostSendAction(mode);
+                          void window.hrb.updateSettings({
+                            postSendAction: mode,
+                            autoResolveOnSend: mode === 'resolve'
+                          });
+                        }}
+                      >
+                        {mode === 'verify'
+                          ? t.hub.postSendVerify
+                          : mode === 'resolve'
+                          ? t.hub.postSendResolve
+                          : t.hub.postSendKeep}
+                      </button>
+                    ))}
                   </div>
-                  <pre className="preview-pre">{exportPreview.reviewMd}</pre>
-                  <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                    <button type="button" className="btn" onClick={() => setExportPreview(null)}>
-                      {t.hub.back}
-                    </button>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-inline-icon"
-                        onClick={async () => {
-                          await window.hrb.copyAllMarkdown({
-                            options: { excludeAbsolutePaths: excludeAbs },
-                            autoResolve: autoResolveOnSend
-                          });
-                          flash(t.hub.copyAllFlash);
-                          setExportPreview(null);
-                        }}
-                      >
-                        <Copy size={12} />
-                        <span>{t.hub.copyAllBtn}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={async () => {
-                          const res = await window.hrb.exportFolder({
-                            options: { excludeAbsolutePaths: excludeAbs },
-                            pickCustomDir: false,
-                            autoResolve: autoResolveOnSend
-                          });
-                          if (res) {
-                            await window.hrb.copyText(res.outputDir);
-                            flash(t.hub.saveFolderFlash);
-                            setExportPreview(null);
-                          }
-                        }}
-                      >
-                        {t.hub.saveFolderBtn}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-coral"
-                        onClick={async () => {
-                          const res = await window.hrb.exportZip({
-                            options: { excludeAbsolutePaths: excludeAbs },
-                            autoResolve: autoResolveOnSend
-                          });
-                          if (res) {
-                            flash(t.hub.zipFlash);
-                            setExportPreview(null);
-                          }
-                        }}
-                      >
-                        {t.hub.zipBtn}
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
+                </div>
+              </div>
 
               {exportTab === 'orca' && (
                 <>
@@ -630,119 +937,198 @@ function FloatingHub() {
                       ))}
                     </select>
                   )}
-                  <pre className="preview-pre" style={{ maxHeight: 140 }}>{exportPreview.reviewMd}</pre>
-                  <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
-                    <button type="button" className="btn" onClick={() => setExportPreview(null)}>
-                      {t.hub.back}
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn accent"
-                      data-tooltip={t.hub.sendToOrcaTooltip}
-                      data-tooltip-align="right"
-                      aria-label={t.hub.sendToOrcaTooltip}
-                      disabled={sending || !selectedOrcaId}
-                      onClick={async () => {
-                        const target = orcaAgents.find((a) => a.orcaSessionId === selectedOrcaId);
-                        if (!target) return;
-                        setSending(true);
-                        const res = await window.hrb.sendToOrca({
-                          orcaSessionId: target.orcaSessionId,
-                          kind: target.kind,
-                          terminalHandle: target.terminalHandle,
-                          options: { excludeAbsolutePaths: excludeAbs },
-                          autoResolve: autoResolveOnSend
-                        });
-                        setSending(false);
-                        flash(res.message);
-                        if (res.ok) setExportPreview(null);
-                      }}
-                    >
-                      <Send size={15} />
-                    </button>
-                  </div>
                 </>
               )}
 
               {exportTab === 'claude' && (
-                <>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12 }}>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <input
-                        value={claudeProjectPath}
-                        onChange={(e) => setClaudeProjectPath(e.target.value)}
-                        placeholder={t.hub.claudeProjectPlaceholder}
-                        style={{
-                          flex: 1,
-                          padding: '7px 9px',
-                          borderRadius: 9,
-                          border: '1px solid var(--hud-border)',
-                          background: 'var(--hud-input-bg)',
-                          color: 'var(--hud-text)',
-                          fontSize: 12
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={async () => {
-                          const dir = await window.hrb.pickProjectDir();
-                          if (dir) setClaudeProjectPath(dir);
-                        }}
-                      >
-                        {t.hub.pickFolderBtn}
-                      </button>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input
-                        value={claudeSessionId}
-                        onChange={(e) => setClaudeSessionId(e.target.value)}
-                        placeholder={t.hub.claudeSessionPlaceholder}
-                        style={{
-                          flex: 1,
-                          padding: '7px 9px',
-                          borderRadius: 9,
-                          border: '1px solid var(--hud-border)',
-                          background: 'var(--hud-input-bg)',
-                          color: 'var(--hud-text)',
-                          fontSize: 12
-                        }}
-                      />
-                      <span className={`badge ${claudeSessionId.trim() ? 'badge-emerald' : 'badge-amber'}`}>
-                        {claudeSessionId.trim() ? t.hub.claudeResumeBadge : t.hub.claudeNewBadge}
-                      </span>
-                    </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12 }}>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      value={claudeProjectPath}
+                      onChange={(e) => setClaudeProjectPath(e.target.value)}
+                      placeholder={t.hub.claudeProjectPlaceholder}
+                      style={{
+                        flex: 1,
+                        padding: '7px 9px',
+                        borderRadius: 9,
+                        border: '1px solid var(--hud-border)',
+                        background: 'var(--hud-input-bg)',
+                        color: 'var(--hud-text)',
+                        fontSize: 12
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={async () => {
+                        const dir = await window.hrb.pickProjectDir();
+                        if (dir) setClaudeProjectPath(dir);
+                      }}
+                    >
+                      {t.hub.pickFolderBtn}
+                    </button>
                   </div>
-                  <pre className="preview-pre" style={{ maxHeight: 130 }}>{exportPreview.reviewMd}</pre>
-                  <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between' }}>
-                    <button type="button" className="btn" onClick={() => setExportPreview(null)}>
-                      {t.hub.back}
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      value={claudeSessionId}
+                      onChange={(e) => setClaudeSessionId(e.target.value)}
+                      placeholder={t.hub.claudeSessionPlaceholder}
+                      style={{
+                        flex: 1,
+                        padding: '7px 9px',
+                        borderRadius: 9,
+                        border: '1px solid var(--hud-border)',
+                        background: 'var(--hud-input-bg)',
+                        color: 'var(--hud-text)',
+                        fontSize: 12
+                      }}
+                    />
+                    <span className={`badge ${claudeSessionId.trim() ? 'badge-emerald' : 'badge-amber'}`}>
+                      {claudeSessionId.trim() ? t.hub.claudeResumeBadge : t.hub.claudeNewBadge}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {exportTab === 'bundle' && (
+                <div style={{ fontSize: 11, color: 'var(--hud-text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {t.hub.exportRootLabel}: {state?.settings.exportRootDir}
+                </div>
+              )}
+
+              <pre className="preview-pre" style={{ maxHeight: 125 }}>{exportPreview.reviewMd}</pre>
+
+              {/* #7 Optional Additional Instructions textarea */}
+              <textarea
+                className="send-note-input"
+                value={customNote}
+                onChange={(e) => setCustomNote(e.target.value)}
+                placeholder={t.hub.customNotePlaceholder}
+              />
+
+              <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between', alignItems: 'center' }}>
+                <button type="button" className="btn" onClick={() => setExportPreview(null)}>
+                  {t.hub.back}
+                </button>
+
+                {exportTab === 'orca' && (
+                  <button
+                    type="button"
+                    className="icon-btn accent"
+                    data-tooltip={t.hub.sendToOrcaTooltip}
+                    data-tooltip-align="right"
+                    aria-label={t.hub.sendToOrcaTooltip}
+                    disabled={sending || !selectedOrcaId}
+                    onClick={async () => {
+                      const target = orcaAgents.find((a) => a.orcaSessionId === selectedOrcaId);
+                      if (!target) return;
+                      setSending(true);
+                      const res = await window.hrb.sendToOrca({
+                        orcaSessionId: target.orcaSessionId,
+                        kind: target.kind,
+                        terminalHandle: target.terminalHandle,
+                        options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
+                        customNote: customNote.trim() || undefined,
+                        postSendAction
+                      });
+                      setSending(false);
+                      flash(res.message);
+                      if (res.ok) {
+                        setCustomNote('');
+                        setExportPreview(null);
+                      }
+                    }}
+                  >
+                    <Send size={15} />
+                  </button>
+                )}
+
+                {exportTab === 'claude' && (
+                  <button
+                    type="button"
+                    className="icon-btn accent"
+                    data-tooltip={t.hub.sendToClaudeTooltip}
+                    data-tooltip-align="right"
+                    aria-label={t.hub.sendToClaudeTooltip}
+                    disabled={sending}
+                    onClick={async () => {
+                      setSending(true);
+                      const res = await window.hrb.sendToClaude({
+                        projectPath: claudeProjectPath,
+                        sessionId: claudeSessionId,
+                        options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
+                        customNote: customNote.trim() || undefined,
+                        postSendAction
+                      });
+                      setSending(false);
+                      flash(res.message);
+                      if (res.ok) {
+                        setCustomNote('');
+                        setExportPreview(null);
+                      }
+                    }}
+                  >
+                    <Send size={15} />
+                  </button>
+                )}
+
+                {exportTab === 'bundle' && (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-inline-icon"
+                      onClick={async () => {
+                        await window.hrb.copyAllMarkdown({
+                          options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
+                          postSendAction
+                        });
+                        flash(t.hub.copyAllFlash);
+                        setCustomNote('');
+                        setExportPreview(null);
+                      }}
+                    >
+                      <Copy size={12} />
+                      <span>{t.hub.copyAllBtn}</span>
                     </button>
                     <button
                       type="button"
-                      className="icon-btn accent"
-                      data-tooltip={t.hub.sendToClaudeTooltip}
-                      data-tooltip-align="right"
-                      aria-label={t.hub.sendToClaudeTooltip}
-                      disabled={sending}
+                      className="btn"
                       onClick={async () => {
-                        setSending(true);
-                        const res = await window.hrb.sendToClaude({
-                          projectPath: claudeProjectPath,
-                          sessionId: claudeSessionId,
-                          options: { excludeAbsolutePaths: excludeAbs },
-                          autoResolve: autoResolveOnSend
+                        const res = await window.hrb.exportFolder({
+                          options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
+                          pickCustomDir: false,
+                          postSendAction
                         });
-                        setSending(false);
-                        flash(res.message);
-                        if (res.ok) setExportPreview(null);
+                        if (res) {
+                          await window.hrb.copyText(res.outputDir);
+                          flash(t.hub.saveFolderFlash);
+                          setCustomNote('');
+                          setExportPreview(null);
+                        }
                       }}
                     >
-                      <Send size={15} />
+                      {t.hub.saveFolderBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-coral"
+                      onClick={async () => {
+                        const res = await window.hrb.exportZip({
+                          options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
+                          postSendAction
+                        });
+                        if (res) {
+                          flash(t.hub.zipFlash);
+                          setCustomNote('');
+                          setExportPreview(null);
+                        }
+                      }}
+                    >
+                      {t.hub.zipBtn}
                     </button>
                   </div>
-                </>
-              )}
+                )}
+              </div>
             </div>
           ) : (
             <>
@@ -753,11 +1139,23 @@ function FloatingHub() {
                     value={textNoteBody}
                     onChange={(e) => setTextNoteBody(e.target.value)}
                     placeholder={t.hub.inlineNotePlaceholder}
+                    onPaste={async (e) => {
+                      const imgs = await extractPastedImages(e);
+                      if (imgs.length > 0) {
+                        e.preventDefault();
+                        setTextNoteImages((prev) => [...prev, ...imgs].slice(0, 4));
+                      }
+                    }}
                     onKeyDown={async (e) => {
                       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && textNoteBody.trim()) {
                         e.preventDefault();
-                        await window.hrb.addTextComment({ body: textNoteBody, tag: textNoteTag });
+                        await window.hrb.addTextComment({
+                          body: textNoteBody,
+                          tag: textNoteTag,
+                          referenceImageDataUrls: textNoteImages.length > 0 ? textNoteImages : undefined
+                        });
                         setTextNoteBody('');
+                        setTextNoteImages([]);
                         setTextNoteOpen(false);
                         flash(t.hub.inlineNoteAddedFlash);
                       } else if (e.key === 'Escape') {
@@ -765,8 +1163,27 @@ function FloatingHub() {
                       }
                     }}
                   />
+
+                  {textNoteImages.length > 0 && (
+                    <div className="attach-strip">
+                      {textNoteImages.map((src, idx) => (
+                        <div key={idx} className="attach-thumb">
+                          <img src={src} alt="Attachment" />
+                          <button
+                            type="button"
+                            className="attach-remove"
+                            aria-label={t.hub.removeImageTooltip}
+                            onClick={() => setTextNoteImages((prev) => prev.filter((_, i) => i !== idx))}
+                          >
+                            <X size={10} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <div style={{ display: 'flex', gap: 4 }}>
+                    <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                       {TAG_ORDER.map((tagKey) => (
                         <button
                           key={tagKey}
@@ -778,9 +1195,40 @@ function FloatingHub() {
                           {t.tags[tagKey]}
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        className="icon-btn sm"
+                        data-tooltip={t.hub.attachImageTooltip}
+                        aria-label={t.hub.attachImageTooltip}
+                        onClick={() => inlineFileInputRef.current?.click()}
+                      >
+                        <ImagePlus size={13} />
+                      </button>
+                      <input
+                        ref={inlineFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        style={{ display: 'none' }}
+                        onChange={async (e) => {
+                          if (e.target.files?.length) {
+                            const imgs = await readFilesAsDataUrls(e.target.files);
+                            if (imgs.length > 0) setTextNoteImages((prev) => [...prev, ...imgs].slice(0, 4));
+                            e.target.value = '';
+                          }
+                        }}
+                      />
                     </div>
                     <div style={{ display: 'flex', gap: 5 }}>
-                      <button type="button" className="btn" style={{ padding: '3px 9px', fontSize: 11 }} onClick={() => setTextNoteOpen(false)}>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '3px 9px', fontSize: 11 }}
+                        onClick={() => {
+                          setTextNoteOpen(false);
+                          setTextNoteImages([]);
+                        }}
+                      >
                         {t.hub.cancel}
                       </button>
                       <button
@@ -790,8 +1238,13 @@ function FloatingHub() {
                         disabled={!textNoteBody.trim()}
                         onClick={async () => {
                           if (!textNoteBody.trim()) return;
-                          await window.hrb.addTextComment({ body: textNoteBody, tag: textNoteTag });
+                          await window.hrb.addTextComment({
+                            body: textNoteBody,
+                            tag: textNoteTag,
+                            referenceImageDataUrls: textNoteImages.length > 0 ? textNoteImages : undefined
+                          });
                           setTextNoteBody('');
+                          setTextNoteImages([]);
                           setTextNoteOpen(false);
                           flash(t.hub.inlineNoteAddedFlash);
                         }}
@@ -815,89 +1268,240 @@ function FloatingHub() {
                     )}
                   </div>
                 ) : (
-                  filtered.map((c) => (
-                    <div key={c.id} className={`comment-card ${c.status === 'needs_reconfirm' ? 'reconfirm' : ''}`}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5, fontSize: 11.5 }}>
-                        <strong>
-                          #{c.number} · {c.sectionContext?.title || (c.captureSource === 'screen_overlay' ? t.hub.sourceScreenCapture : t.hub.sourceDocument)}
-                        </strong>
-                        <span
-                          className={`badge ${
-                            c.status === 'needs_reconfirm'
-                              ? 'badge-amber'
-                              : c.status === 'resolved'
-                              ? 'badge-emerald'
-                              : 'badge-cobalt'
-                          }`}
-                        >
-                          {c.status === 'needs_reconfirm'
-                            ? t.hub.statusNeedsReconfirm
-                            : c.status === 'resolved'
-                            ? t.hub.statusResolved
-                            : t.hub.statusOpen}
-                        </span>
-                      </div>
-                      <p style={{ margin: '0 0 7px', fontSize: 12.5, lineHeight: 1.45 }}>{c.body}</p>
-                      {c.screenContext?.ocr?.text && (
-                        <div style={{ fontSize: 11, color: 'var(--hud-text-2)', marginBottom: 7 }}>
-                          {t.hub.localOcrPrefix}: {c.screenContext.ocr.text}
-                        </div>
-                      )}
-                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <button
-                          type="button"
-                          className="icon-btn sm"
-                          data-tooltip={t.hub.copyTooltip}
-                          data-tooltip-align="left"
-                          aria-label={t.hub.copyTooltip}
-                          onClick={async () => {
-                            const res = await window.hrb.copySingleComment(c.id);
-                            flash(
-                              res.hasImage
-                                ? t.hub.copySingleWithImageFlash(c.number)
-                                : t.hub.copySingleTextFlash(c.number)
-                            );
-                          }}
-                        >
-                          <Copy size={13} />
-                        </button>
-                        {c.capture && (
-                          <button
-                            type="button"
-                            className="icon-btn sm"
-                            data-tooltip={t.hub.copyImageTooltip}
-                            aria-label={t.hub.copyImageTooltip}
-                            onClick={async () => {
-                              const res = await window.hrb.copySingleImage(c.id);
-                              flash(res.ok ? t.hub.copyImageOkFlash(c.number) : t.hub.copyImageMissingFlash);
-                            }}
+                  filtered.map((c) => {
+                    const dims = getCapturedDimensions(c);
+                    const isEditing = editingId === c.id;
+                    return (
+                      <div key={c.id} className={`comment-card ${c.status === 'needs_reconfirm' ? 'reconfirm' : ''}`}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6, fontSize: 11.5 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                            <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              #{c.number} · {c.sectionContext?.title || (c.captureSource === 'screen_overlay' ? t.hub.sourceScreenCapture : t.hub.sourceDocument)}
+                            </strong>
+                            {dims && (
+                              <span
+                                className="width-pill"
+                                title={t.hub.windowWidthTooltip(dims.width, dims.height)}
+                              >
+                                {dims.width}×{dims.height}
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`badge ${
+                              c.status === 'needs_reconfirm'
+                                ? 'badge-amber'
+                                : c.status === 'sent'
+                                ? 'badge-amber'
+                                : c.status === 'resolved'
+                                ? 'badge-emerald'
+                                : 'badge-cobalt'
+                            }`}
                           >
-                            <ImageIcon size={13} />
-                          </button>
+                            {c.status === 'needs_reconfirm'
+                              ? t.hub.statusNeedsReconfirm
+                              : c.status === 'sent'
+                              ? t.hub.statusSent
+                              : c.status === 'resolved'
+                              ? t.hub.statusResolved
+                              : t.hub.statusOpen}
+                          </span>
+                        </div>
+
+                        {isEditing ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 4 }}>
+                            <textarea
+                              autoFocus
+                              className="send-note-input"
+                              style={{ minHeight: 68 }}
+                              value={editBody}
+                              onChange={(e) => setEditBody(e.target.value)}
+                              onPaste={async (e) => {
+                                const imgs = await extractPastedImages(e);
+                                if (imgs.length > 0) {
+                                  e.preventDefault();
+                                  setEditNewImages((prev) => [...prev, ...imgs].slice(0, 4));
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void saveEdit();
+                                } else if (e.key === 'Escape') {
+                                  setEditingId(null);
+                                  setEditNewImages([]);
+                                }
+                              }}
+                            />
+                            {editNewImages.length > 0 && (
+                              <div className="attach-strip">
+                                {editNewImages.map((src, idx) => (
+                                  <div key={idx} className="attach-thumb">
+                                    <img src={src} alt="New attachment" />
+                                    <button
+                                      type="button"
+                                      className="attach-remove"
+                                      onClick={() => setEditNewImages((prev) => prev.filter((_, i) => i !== idx))}
+                                    >
+                                      <X size={10} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 5 }}>
+                              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                {TAG_ORDER.map((tagKey) => (
+                                  <button
+                                    key={tagKey}
+                                    type="button"
+                                    className={`btn ${editTag === tagKey ? 'btn-cobalt' : ''}`}
+                                    style={{ padding: '2px 7px', fontSize: 10.5 }}
+                                    onClick={() => setEditTag(tagKey)}
+                                  >
+                                    {t.tags[tagKey]}
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  className="icon-btn sm"
+                                  data-tooltip={t.hub.attachImageTooltip}
+                                  aria-label={t.hub.attachImageTooltip}
+                                  onClick={() => editFileInputRef.current?.click()}
+                                >
+                                  <ImagePlus size={12} />
+                                </button>
+                                <input
+                                  ref={editFileInputRef}
+                                  type="file"
+                                  accept="image/*"
+                                  multiple
+                                  style={{ display: 'none' }}
+                                  onChange={async (e) => {
+                                    if (e.target.files?.length) {
+                                      const imgs = await readFilesAsDataUrls(e.target.files);
+                                      if (imgs.length > 0) setEditNewImages((prev) => [...prev, ...imgs].slice(0, 4));
+                                      e.target.value = '';
+                                    }
+                                  }}
+                                />
+                              </div>
+                              <div style={{ display: 'flex', gap: 5 }}>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ padding: '3px 8px', fontSize: 11 }}
+                                  onClick={() => {
+                                    setEditingId(null);
+                                    setEditNewImages([]);
+                                  }}
+                                >
+                                  {t.hub.cancel}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-coral"
+                                  style={{ padding: '3px 9px', fontSize: 11 }}
+                                  disabled={!editBody.trim()}
+                                  onClick={() => void saveEdit()}
+                                >
+                                  {t.hub.save}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p style={{ margin: '0 0 7px', fontSize: 12.5, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>
+                              {c.body}
+                            </p>
+
+                            {c.agentNote && (
+                              <div className="agent-note-box">
+                                <strong>{t.hub.agentNotePrefix}:</strong> {c.agentNote}
+                              </div>
+                            )}
+
+                            {/* Original crop thumbnail stays visible until resolved */}
+                            <CommentCropThumbnail
+                              comment={c}
+                              copy={t}
+                              onOpenLightbox={(dataUrl, targetComment) => setLightbox({ dataUrl, comment: targetComment })}
+                            />
+
+                            {c.screenContext?.ocr?.text && (
+                              <div style={{ fontSize: 11, color: 'var(--hud-text-2)', marginBottom: 7 }}>
+                                {t.hub.localOcrPrefix}: {c.screenContext.ocr.text}
+                              </div>
+                            )}
+
+                            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                className="icon-btn sm"
+                                data-tooltip={t.hub.editTooltip}
+                                data-tooltip-align="left"
+                                aria-label={t.hub.editTooltip}
+                                onClick={() => startEditing(c)}
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn sm"
+                                data-tooltip={t.hub.copyTooltip}
+                                aria-label={t.hub.copyTooltip}
+                                onClick={async () => {
+                                  const res = await window.hrb.copySingleComment(c.id);
+                                  flash(
+                                    res.hasImage
+                                      ? t.hub.copySingleWithImageFlash(c.number)
+                                      : t.hub.copySingleTextFlash(c.number)
+                                  );
+                                }}
+                              >
+                                <Copy size={13} />
+                              </button>
+                              {c.capture && (
+                                <button
+                                  type="button"
+                                  className="icon-btn sm"
+                                  data-tooltip={t.hub.copyImageTooltip}
+                                  aria-label={t.hub.copyImageTooltip}
+                                  onClick={async () => {
+                                    const res = await window.hrb.copySingleImage(c.id);
+                                    flash(res.ok ? t.hub.copyImageOkFlash(c.number) : t.hub.copyImageMissingFlash);
+                                  }}
+                                >
+                                  <ImageIcon size={13} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className={`icon-btn sm ${c.status === 'sent' ? 'cobalt' : ''}`}
+                                data-tooltip={c.status === 'resolved' ? t.hub.reopenTooltip : t.hub.resolveTooltip}
+                                aria-label={c.status === 'resolved' ? t.hub.reopenTooltip : t.hub.resolveTooltip}
+                                onClick={() =>
+                                  void window.hrb.updateStatus(c.id, c.status === 'resolved' ? 'open' : 'resolved')
+                                }
+                              >
+                                {c.status === 'resolved' ? <RotateCcw size={13} /> : <Check size={13} />}
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn sm"
+                                data-tooltip={t.hub.deleteTooltip}
+                                aria-label={t.hub.deleteTooltip}
+                                onClick={() => void window.hrb.deleteComment(c.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </>
                         )}
-                        <button
-                          type="button"
-                          className="icon-btn sm"
-                          data-tooltip={c.status === 'resolved' ? t.hub.reopenTooltip : t.hub.resolveTooltip}
-                          aria-label={c.status === 'resolved' ? t.hub.reopenTooltip : t.hub.resolveTooltip}
-                          onClick={() =>
-                            void window.hrb.updateStatus(c.id, c.status === 'resolved' ? 'open' : 'resolved')
-                          }
-                        >
-                          {c.status === 'resolved' ? <RotateCcw size={13} /> : <Check size={13} />}
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn sm"
-                          data-tooltip={t.hub.deleteTooltip}
-                          aria-label={t.hub.deleteTooltip}
-                          onClick={() => void window.hrb.deleteComment(c.id)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
@@ -912,59 +1516,178 @@ function FloatingHub() {
                     style={{ flex: 1, borderRadius: 11, justifyContent: 'center', padding: '9px 12px', fontSize: 12.5 }}
                     title={t.hub.deliverTooltip}
                     onClick={async () => {
-                      const preview = await window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs });
+                      const preview = await window.hrb.previewExport({
+                        excludeAbsolutePaths: excludeAbs,
+                        customNote: customNote.trim() || undefined
+                      });
                       setExportPreview(preview);
                       setExportTab('orca');
                       void loadOrcaAgents();
                     }}
                   >
                     <Send size={14} />
-                    <span>{t.hub.deliverBtn}</span>
+                    <span>
+                      {t.hub.deliverBtn}
+                      {openCount > 0 ? ` (${openCount})` : ''}
+                    </span>
                   </button>
                 </div>
               </div>
             </>
           )}
+
+          {lightbox && (
+            <div className="lightbox-overlay" onClick={() => setLightbox(null)}>
+              <div
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#f8fafc', fontSize: 12 }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <strong>#{lightbox.comment.number}</strong>
+                  {(() => {
+                    const d = getCapturedDimensions(lightbox.comment);
+                    return d ? <span className="badge badge-cobalt">{d.width} × {d.height}</span> : null;
+                  })()}
+                </div>
+                <button type="button" className="btn" onClick={() => setLightbox(null)}>
+                  {t.hub.lightboxClose}
+                </button>
+              </div>
+              <div className="lightbox-stage" onClick={(e) => e.stopPropagation()}>
+                <img src={lightbox.dataUrl} alt={`#${lightbox.comment.number} full crop`} />
+              </div>
+              <div
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span style={{ color: '#e2e8f0', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {lightbox.comment.body}
+                </span>
+                {lightbox.comment.status !== 'resolved' && (
+                  <button
+                    type="button"
+                    className="btn btn-coral btn-inline-icon"
+                    onClick={async () => {
+                      await window.hrb.updateStatus(lightbox.comment.id, 'resolved');
+                      setLightbox(null);
+                    }}
+                  >
+                    <Check size={13} />
+                    <span>{t.hub.lightboxVerify}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
-      <div className="pill-bar glass-surface" title={t.hub.pillDragTitle}>
-        <span className="pill-grip" aria-hidden="true">
-          <GripVertical size={13} />
-        </span>
-        <button
-          type="button"
-          className="icon-btn cobalt"
-          data-tooltip={t.hub.pillCaptureTooltip}
-          aria-label={t.hub.pillCaptureTooltip}
-          onClick={() => void window.hrb.triggerAnnotate()}
-        >
-          <Crosshair size={15} />
-        </button>
-        <button
-          type="button"
-          className={`icon-btn ${drawerOpen ? 'accent' : ''}`}
-          data-tooltip={t.hub.pillListTooltip}
-          aria-label={t.hub.pillListAria(activeCount)}
-          onClick={() => toggleDrawer(!drawerOpen)}
-        >
-          <MessageSquareText size={15} />
-          {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          data-tooltip={t.hub.pillMinimizeTooltip}
-          data-tooltip-align="right"
-          aria-label={t.hub.pillMinimizeTooltip}
-          onClick={() => {
-            if (drawerOpen) toggleDrawer(false);
-            void window.hrb.minimizeHubToTray();
-          }}
-        >
-          <Minus size={15} />
-        </button>
-      </div>
+      {/* Docked Right-Edge Vertical Handle (shown when docked-right & collapsed) */}
+      {isDocked && !drawerOpen && (
+        <div className="dock-tab glass-surface">
+          <button
+            type="button"
+            className="icon-btn sm"
+            data-tooltip={t.hub.slideOpenTooltip}
+            data-tooltip-align="right"
+            aria-label={t.hub.slideOpenTooltip}
+            onClick={() => toggleDrawer(true)}
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn cobalt"
+            data-tooltip={t.hub.pillCaptureTooltip}
+            data-tooltip-align="right"
+            aria-label={t.hub.pillCaptureTooltip}
+            onClick={() => void window.hrb.triggerAnnotate()}
+          >
+            <Crosshair size={15} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            data-tooltip={t.hub.pillListTooltip}
+            data-tooltip-align="right"
+            aria-label={t.hub.pillListAria(activeCount)}
+            onClick={() => toggleDrawer(true)}
+          >
+            <MessageSquareText size={15} />
+            {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
+          </button>
+          <button
+            type="button"
+            className="icon-btn sm"
+            data-tooltip={t.hub.undockToFloatTooltip}
+            data-tooltip-align="right"
+            aria-label={t.hub.undockToFloatTooltip}
+            onClick={() => switchHubMode('floating')}
+          >
+            <PictureInPicture2 size={13} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn sm"
+            data-tooltip={t.hub.pillMinimizeTooltip}
+            data-tooltip-align="right"
+            aria-label={t.hub.pillMinimizeTooltip}
+            onClick={() => void window.hrb.minimizeHubToTray()}
+          >
+            <Minus size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* Free-Floating Draggable Pill (shown in floating mode) */}
+      {!isDocked && (
+        <div className="pill-bar glass-surface" title={t.hub.pillDragTitle}>
+          <span className="pill-grip" aria-hidden="true">
+            <GripVertical size={13} />
+          </span>
+          <button
+            type="button"
+            className="icon-btn cobalt"
+            data-tooltip={t.hub.pillCaptureTooltip}
+            aria-label={t.hub.pillCaptureTooltip}
+            onClick={() => void window.hrb.triggerAnnotate()}
+          >
+            <Crosshair size={15} />
+          </button>
+          <button
+            type="button"
+            className={`icon-btn ${drawerOpen ? 'accent' : ''}`}
+            data-tooltip={t.hub.pillListTooltip}
+            aria-label={t.hub.pillListAria(activeCount)}
+            onClick={() => toggleDrawer(!drawerOpen)}
+          >
+            <MessageSquareText size={15} />
+            {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            data-tooltip={t.hub.dockToSideTooltip}
+            aria-label={t.hub.dockToSideTooltip}
+            onClick={() => switchHubMode('docked-right')}
+          >
+            <PanelRight size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            data-tooltip={t.hub.pillMinimizeTooltip}
+            data-tooltip-align="right"
+            aria-label={t.hub.pillMinimizeTooltip}
+            onClick={() => {
+              if (drawerOpen) toggleDrawer(false);
+              void window.hrb.minimizeHubToTray();
+            }}
+          >
+            <Minus size={15} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -10,9 +10,24 @@ contextBridge.exposeInMainWorld('hrb', {
     body: string;
     tag: CommentTag;
     continueAnnotating: boolean;
+    referenceImageDataUrls?: string[];
   }) => ipcRenderer.invoke('hrb:save-screen-comment', payload),
-  addTextComment: (payload: { body: string; tag: CommentTag }) =>
-    ipcRenderer.invoke('hrb:add-text-comment', payload),
+  addTextComment: (payload: {
+    body: string;
+    tag: CommentTag;
+    referenceImageDataUrls?: string[];
+  }) => ipcRenderer.invoke('hrb:add-text-comment', payload),
+  updateComment: (
+    commentId: string,
+    patch: {
+      body?: string;
+      tag?: CommentTag;
+      referenceImageDataUrls?: string[];
+      removeCapture?: boolean;
+      clearAttachments?: boolean;
+    }
+  ) => ipcRenderer.invoke('hrb:update-comment', commentId, patch),
+  getCaptureDataUrl: (commentId: string) => ipcRenderer.invoke('hrb:get-capture-data-url', commentId),
   openSettings: () => ipcRenderer.invoke('hrb:open-settings'),
   attachFile: (filePath: string) => ipcRenderer.invoke('hrb:attach-file', filePath),
   pickLocalFile: () => ipcRenderer.invoke('hrb:pick-local-file'),
@@ -21,14 +36,14 @@ contextBridge.exposeInMainWorld('hrb', {
   resolveAllOpen: () => ipcRenderer.invoke('hrb:resolve-all-open'),
   newSession: () => ipcRenderer.invoke('hrb:new-session'),
   deleteComment: (commentId: string) => ipcRenderer.invoke('hrb:delete-comment', commentId),
-  copyAllMarkdown: (payload?: { options?: ExportOptions; autoResolve?: boolean } | ExportOptions) =>
+  copyAllMarkdown: (payload?: { options?: ExportOptions; postSendAction?: 'verify' | 'resolve' | 'keep'; autoResolve?: boolean } | ExportOptions) =>
     ipcRenderer.invoke('hrb:copy-all-markdown', payload),
   copySingleComment: (commentId: string) => ipcRenderer.invoke('hrb:copy-single-comment', commentId),
   copySingleImage: (commentId: string) => ipcRenderer.invoke('hrb:copy-single-image', commentId),
   previewExport: (options?: ExportOptions) => ipcRenderer.invoke('hrb:preview-export', options),
-  exportFolder: (payload?: { options?: ExportOptions; pickCustomDir?: boolean; autoResolve?: boolean }) =>
+  exportFolder: (payload?: { options?: ExportOptions; pickCustomDir?: boolean; postSendAction?: 'verify' | 'resolve' | 'keep'; autoResolve?: boolean }) =>
     ipcRenderer.invoke('hrb:export-folder', payload),
-  exportZip: (payload?: { options?: ExportOptions; autoResolve?: boolean }) =>
+  exportZip: (payload?: { options?: ExportOptions; postSendAction?: 'verify' | 'resolve' | 'keep'; autoResolve?: boolean }) =>
     ipcRenderer.invoke('hrb:export-zip', payload),
   pickExportRoot: () => ipcRenderer.invoke('hrb:pick-export-root'),
   cleanupExportsNow: () => ipcRenderer.invoke('hrb:cleanup-exports-now'),
@@ -40,6 +55,7 @@ contextBridge.exposeInMainWorld('hrb', {
     terminalHandle?: string | null;
     options?: ExportOptions;
     customNote?: string;
+    postSendAction?: 'verify' | 'resolve' | 'keep';
     autoResolve?: boolean;
   }) => ipcRenderer.invoke('hrb:send-to-orca', payload),
   sendToClaude: (payload: {
@@ -47,6 +63,7 @@ contextBridge.exposeInMainWorld('hrb', {
     sessionId?: string;
     options?: ExportOptions;
     customNote?: string;
+    postSendAction?: 'verify' | 'resolve' | 'keep';
     autoResolve?: boolean;
   }) => ipcRenderer.invoke('hrb:send-to-claude', payload),
   getMcpConfig: () => ipcRenderer.invoke('hrb:get-mcp-config'),
@@ -56,6 +73,8 @@ contextBridge.exposeInMainWorld('hrb', {
   openExtensionFolder: () => ipcRenderer.invoke('hrb:open-extension-folder'),
   triggerAnnotate: () => ipcRenderer.invoke('hrb:trigger-annotate'),
   setHubExpanded: (expanded: boolean) => ipcRenderer.invoke('hrb:set-hub-expanded', expanded),
+  setHubMode: (mode: 'floating' | 'docked-right', expanded?: boolean) =>
+    ipcRenderer.invoke('hrb:set-hub-mode', mode, expanded),
   minimizeHubToTray: () => ipcRenderer.invoke('hrb:minimize-hub-to-tray'),
   hideOnboarding: () => ipcRenderer.invoke('hrb:hide-onboarding'),
   onStateUpdated: (cb: () => void) => {

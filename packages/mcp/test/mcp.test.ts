@@ -74,12 +74,18 @@ describe('LocalReviewRepository (local stdio MCP backend)', () => {
     const b64 = repo.readCapturePngBase64('sess_1', 'c1-context.png');
     expect(b64).toBe(TINY_PNG.toString('base64'));
 
-    const resolved = repo.updateCommentStatus('c1', 'resolved', 'top: 56px로 수정 완료');
+    const verify = repo.updateCommentStatus('c1', 'sent', 'Moved legend below x-axis');
+    expect(verify?.status).toBe('sent');
+    expect(verify?.agentNote).toBe('Moved legend below x-axis');
+    expect(repo.listSessions()[0].sentCount).toBe(1);
+
+    const resolved = repo.updateCommentStatus('c1', 'resolved', 'Verified at 1280px');
     expect(resolved?.status).toBe('resolved');
-    expect(resolved?.body).toContain('[에이전트 처리 메모] top: 56px로 수정 완료');
+    expect(resolved?.agentNote).toBe('Verified at 1280px');
 
     const after = repo.listSessions();
     expect(after[0].openCount).toBe(0);
+    expect(after[0].sentCount).toBe(0);
     expect(after[0].resolvedCount).toBe(1);
   });
 });
