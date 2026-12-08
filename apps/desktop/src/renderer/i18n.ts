@@ -75,6 +75,7 @@ export interface RendererCopy {
     zipBtn: string;
     zipFlash: string;
     orcaSelectLabel: string;
+    orcaAgentHintTooltip: string;
     refresh: string;
     orcaUnavailable: string;
     orcaEmpty: string;
@@ -244,6 +245,7 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       zipBtn: 'ZIP',
       zipFlash: 'Saved ZIP bundle',
       orcaSelectLabel: 'Select an Orca agent',
+      orcaAgentHintTooltip: 'Only terminals currently running an active agent are listed',
       refresh: 'Refresh',
       orcaUnavailable: 'Could not reach Orca CLI. Save a bundle folder and paste its path instead.',
       orcaEmpty: 'No active Orca sessions found.',
@@ -411,6 +413,7 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       zipBtn: 'ZIP',
       zipFlash: 'ZIP 묶음 저장 완료',
       orcaSelectLabel: '전송할 Orca 에이전트 선택',
+      orcaAgentHintTooltip: '에이전트를 실행 중인 터미널만 조회됩니다',
       refresh: '새로고침',
       orcaUnavailable: '실행 중인 Orca CLI에 연결하지 못했습니다. 폴더 저장 후 경로를 붙여 넣어 전달해 주세요.',
       orcaEmpty: '감지된 Orca 세션이 없습니다.',

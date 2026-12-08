@@ -134,7 +134,7 @@ function createTrayIcon(): Electron.NativeImage {
 
 const HUB_FLOATING_COLLAPSED = { width: 284, height: 116 };
 const HUB_FLOATING_EXPANDED = { width: 472, height: 696 };
-const HUB_DOCKED_COLLAPSED = { width: 290, height: 248 };
+const HUB_DOCKED_COLLAPSED = { width: 290, height: 214 };
 const HUB_DOCKED_EXPANDED_WIDTH = 476;
 
 let hubExpandedState = false;
@@ -219,13 +219,32 @@ function notifyHubUpdated(): void {
   broadcastStateUpdated();
 }
 
+let lastHubWorkArea: Rect | null = null;
+let displayReconcileTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resolveValidDisplay(cur: Electron.Rectangle): Electron.Display {
+  const all = screen.getAllDisplays();
+  const matched = screen.getDisplayMatching(cur);
+  // Verify the window actually overlaps the matched display; otherwise fall back to primary
+  const overlaps =
+    cur.x < matched.workArea.x + matched.workArea.width &&
+    cur.x + cur.width > matched.workArea.x &&
+    cur.y < matched.workArea.y + matched.workArea.height &&
+    cur.y + cur.height > matched.workArea.y;
+  if (overlaps && all.some((d) => d.id === matched.id)) {
+    return matched;
+  }
+  return screen.getPrimaryDisplay();
+}
+
 function layoutHubWindow(expanded: boolean, modeOverride?: HubMode): void {
   if (!hubWindow || hubWindow.isDestroyed()) return;
   hubExpandedState = expanded;
   const mode = modeOverride ?? store.getSettings().hubMode ?? 'floating';
   const cur = hubWindow.getBounds();
-  const display = screen.getDisplayMatching(cur);
+  const display = resolveValidDisplay(cur);
   const wa = display.workArea;
+  lastHubWorkArea = { ...wa };
 
   hubWindow.setMovable(false);
   if (mode === 'docked-right') {
@@ -263,6 +282,83 @@ function layoutHubWindow(expanded: boolean, modeOverride?: HubMode): void {
   }
 }
 
+/**
+ * Re-anchors the floating or right-edge docked hub whenever monitors are attached,
+ * detached, rearranged, or change resolution/scale so it never floats orphaned mid-screen.
+ */
+function reconcileHubBoundsForDisplayChange(): void {
+  if (!hubWindow || hubWindow.isDestroyed()) return;
+  const cur = hubWindow.getBounds();
+  const display = resolveValidDisplay(cur);
+  const wa = display.workArea;
+  const prevWa = lastHubWorkArea;
+  const mode = store.getSettings().hubMode ?? 'floating';
+
+  if (mode === 'docked-right') {
+    if (hubExpandedState) {
+      const h = Math.min(770, Math.max(560, wa.height - 20));
+      hubWindow.setBounds(
+        {
+          x: Math.round(wa.x + wa.width - HUB_DOCKED_EXPANDED_WIDTH),
+          y: Math.round(wa.y + (wa.height - h) / 2),
+          width: HUB_DOCKED_EXPANDED_WIDTH,
+          height: Math.round(h)
+        },
+        false
+      );
+    } else {
+      const relCenterY =
+        prevWa && prevWa.height > 0
+          ? Math.min(1, Math.max(0, (cur.y + cur.height / 2 - prevWa.y) / prevWa.height))
+          : 0.5;
+      const targetCenterY = wa.y + relCenterY * wa.height;
+      const y = Math.min(
+        Math.max(wa.y + 8, targetCenterY - HUB_DOCKED_COLLAPSED.height / 2),
+        wa.y + wa.height - HUB_DOCKED_COLLAPSED.height - 8
+      );
+      hubWindow.setBounds(
+        {
+          x: Math.round(wa.x + wa.width - HUB_DOCKED_COLLAPSED.width),
+          y: Math.round(y),
+          width: HUB_DOCKED_COLLAPSED.width,
+          height: HUB_DOCKED_COLLAPSED.height
+        },
+        false
+      );
+    }
+  } else {
+    const target = hubExpandedState ? HUB_FLOATING_EXPANDED : HUB_FLOATING_COLLAPSED;
+    let nextX = cur.x;
+    let nextY = cur.y;
+    if (prevWa && prevWa.width > 0 && prevWa.height > 0) {
+      const relX = Math.min(1, Math.max(0, (cur.x - prevWa.x) / Math.max(1, prevWa.width - target.width)));
+      const relY = Math.min(1, Math.max(0, (cur.y - prevWa.y) / Math.max(1, prevWa.height - target.height)));
+      nextX = wa.x + relX * Math.max(0, wa.width - target.width - 12);
+      nextY = wa.y + relY * Math.max(0, wa.height - target.height - 12);
+    }
+    const clampedX = Math.min(Math.max(wa.x + 8, nextX), wa.x + wa.width - target.width - 8);
+    const clampedY = Math.min(Math.max(wa.y + 8, nextY), wa.y + wa.height - target.height - 8);
+    hubWindow.setBounds(
+      {
+        x: Math.round(clampedX),
+        y: Math.round(clampedY),
+        width: target.width,
+        height: target.height
+      },
+      false
+    );
+  }
+  lastHubWorkArea = { ...wa };
+}
+
+function scheduleDisplayReconcile(): void {
+  if (displayReconcileTimer) clearTimeout(displayReconcileTimer);
+  displayReconcileTimer = setTimeout(() => {
+    displayReconcileTimer = null;
+    reconcileHubBoundsForDisplayChange();
+  }, 90);
+}
+
 function showOrUpdateHub(expanded = false): void {
   updateTrayBadge();
   if (hubWindow && !hubWindow.isDestroyed()) {
@@ -274,6 +370,7 @@ function showOrUpdateHub(expanded = false): void {
   const display = screen.getPrimaryDisplay();
   const mode = store.getSettings().hubMode ?? 'floating';
   const wa = display.workArea;
+  lastHubWorkArea = { ...wa };
   const initRect =
     mode === 'docked-right'
       ? {
@@ -1110,6 +1207,10 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('hrb:drag-hub-end', () => {
     hubDragState.active = false;
+    if (hubWindow && !hubWindow.isDestroyed()) {
+      const disp = resolveValidDisplay(hubWindow.getBounds());
+      lastHubWorkArea = { ...disp.workArea };
+    }
     return true;
   });
   ipcMain.handle('hrb:minimize-hub-to-tray', () => {
@@ -1155,6 +1256,10 @@ app.whenReady().then(() => {
   setupTray();
   registerConfiguredShortcut(store.getSettings().shortcut);
 
+  screen.on('display-metrics-changed', scheduleDisplayReconcile);
+  screen.on('display-added', scheduleDisplayReconcile);
+  screen.on('display-removed', scheduleDisplayReconcile);
+
   const active = store.getActiveSession();
   if (active?.canonicalPath) {
     watchSessionFile(active.canonicalPath);
@@ -1169,6 +1274,10 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (cleanupTimer) clearInterval(cleanupTimer);
+  if (displayReconcileTimer) clearTimeout(displayReconcileTimer);
+  screen.removeListener('display-metrics-changed', scheduleDisplayReconcile);
+  screen.removeListener('display-added', scheduleDisplayReconcile);
+  screen.removeListener('display-removed', scheduleDisplayReconcile);
   if (storeFileWatcher) void storeFileWatcher.close();
   watcher.stop();
   nativeBridge.stop();
