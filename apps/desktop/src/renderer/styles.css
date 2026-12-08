@@ -339,8 +339,49 @@ html, body, #root {
   flex-direction: column;
   gap: 10px;
   flex: 1;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: hidden;
   animation: panelReveal 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.send-panel-preview {
+  flex: 1.35 1 110px;
+  min-height: 92px;
+  max-height: none;
+}
+
+.send-panel .send-note-input {
+  flex: 0.75 1 64px;
+  min-height: 54px;
+  max-height: 180px;
+  resize: none;
+}
+
+.send-panel-footer {
+  margin-top: auto;
+  padding-top: 2px;
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.info-tip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  color: var(--hud-text-3);
+  cursor: help;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.info-tip-icon:hover {
+  color: var(--cobalt);
+  background: var(--cobalt-soft);
 }
 
 .drawer-shell.docked .send-panel,
@@ -846,6 +887,14 @@ html, body, #root {
 }
 
 [data-tooltip][data-tooltip-align="left"]:hover::after {
+  transform: translateY(0);
+}
+
+[data-tooltip][data-tooltip-pos="bottom"][data-tooltip-align="left"]::after {
+  transform: translateY(-3px);
+}
+
+[data-tooltip][data-tooltip-pos="bottom"][data-tooltip-align="left"]:hover::after {
   transform: translateY(0);
 }
 

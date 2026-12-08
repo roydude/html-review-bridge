@@ -3,7 +3,6 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Copy,
   Crosshair,
@@ -13,6 +12,7 @@ import {
   GripVertical,
   Image as ImageIcon,
   ImagePlus,
+  Info,
   Keyboard,
   MessageSquarePlus,
   MessageSquareText,
@@ -989,7 +989,19 @@ function FloatingHub() {
               {exportTab === 'orca' && (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-                    <span style={{ color: 'var(--hud-text-2)' }}>{t.hub.orcaSelectLabel}</span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <span style={{ color: 'var(--hud-text-2)' }}>{t.hub.orcaSelectLabel}</span>
+                      <span
+                        className="info-tip-icon"
+                        data-tooltip={t.hub.orcaAgentHintTooltip}
+                        data-tooltip-pos="bottom"
+                        data-tooltip-align="left"
+                        data-tooltip-wrap="true"
+                        aria-label={t.hub.orcaAgentHintTooltip}
+                      >
+                        <Info size={13} />
+                      </span>
+                    </div>
                     <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => void loadOrcaAgents()}>
                       {t.hub.refresh}
                     </button>
@@ -1078,7 +1090,7 @@ function FloatingHub() {
                 </div>
               )}
 
-              <pre className="preview-pre" style={{ maxHeight: 125 }}>{exportPreview.reviewMd}</pre>
+              <pre className="preview-pre send-panel-preview">{exportPreview.reviewMd}</pre>
 
               {/* #7 Optional Additional Instructions textarea */}
               <textarea
@@ -1088,7 +1100,7 @@ function FloatingHub() {
                 placeholder={t.hub.customNotePlaceholder}
               />
 
-              <div style={{ display: 'flex', gap: 6, justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="send-panel-footer">
                 <button type="button" className="btn" onClick={() => setExportPreview(null)}>
                   {t.hub.back}
                 </button>
@@ -1680,16 +1692,6 @@ function FloatingHub() {
           >
             <GripHorizontal size={14} />
           </span>
-          <button
-            type="button"
-            className="icon-btn sm"
-            data-tooltip={t.hub.slideOpenTooltip}
-            data-tooltip-pos="left"
-            aria-label={t.hub.slideOpenTooltip}
-            onClick={() => toggleDrawer(true)}
-          >
-            <ChevronLeft size={15} />
-          </button>
           <button
             type="button"
             className="icon-btn cobalt"

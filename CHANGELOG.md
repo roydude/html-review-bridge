@@ -2,6 +2,17 @@
 
 All notable changes to **HTML Review Bridge** are documented in this file.
 
+## [v1.1.1] - 2026-12-08
+
+Hotfix release improving multi-display responsiveness and side-docked HUD ergonomics.
+
+### Fixes & Polish
+
+- **Automatic Display & Resolution Repositioning:** Listening to `display-metrics-changed`, `display-added`, and `display-removed` events now automatically snaps the right-edge docked HUD flush to the updated display edge and proportionally clamps/repositions the floating HUD inside the new work area when switching monitors or changing resolution.
+- **Full-Height Side-Docked Send Panel:** The Send panel inside tall side-docked drawers now stretches vertically as a full-height flex layout—expanding the Markdown preview and Additional Instructions textarea to fill available height and pinning the `Back` / `Send` footer cleanly to the bottom.
+- **Orca Terminal Discovery Hint:** Added an info icon tooltip next to the Orca agent selector explaining that only terminals currently running an active agent are listed (`EN` / `KO`).
+- **Streamlined Collapsed Dock Tab:** Removed the redundant expand chevron button from the collapsed right-edge dock tab so it mirrors the exact three primary actions of the floating pill (`Capture`, `Comments`, `Minimize`).
+
 ## [v1.1.0] - 2026-12-06
 
 Verification-first visual QA workflow and major Floating HUD & composer ergonomics upgrade, directly shaped by Product Hunt community and dogfooding feedback.

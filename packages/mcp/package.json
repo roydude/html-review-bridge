@@ -1,6 +1,6 @@
 {
   "name": "@html-review-bridge/mcp",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "bin": {
     "html-review-bridge-mcp": "./dist/cli.js"
