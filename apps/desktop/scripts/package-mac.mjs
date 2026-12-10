@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +15,8 @@ const installDir = process.argv.includes('--system')
   : path.join(os.homedir(), 'Applications');
 const installTarget = path.join(installDir, appName);
 
-if (!existsSync(electronApp)) {
-  throw new Error(`Electron.app not found at ${electronApp}. Run pnpm install first.`);
+if (!existsSync(electronApp) || !existsSync(path.join(electronApp, 'Contents/Info.plist')) || !existsSync(path.join(electronApp, 'Contents/Frameworks'))) {
+  throw new Error(`Incomplete Electron.app at ${electronApp} (missing Info.plist or Frameworks). Reinstall dependencies or extract the Electron zip cleanly.`);
 }
 
 mkdirSync(releaseDir, { recursive: true });
@@ -143,14 +143,24 @@ if let f = fallback {
 
 const plist = path.join(outApp, 'Contents/Info.plist');
 const pb = '/usr/libexec/PlistBuddy';
-const setPlist = (key, value) => {
+const setPlist = (key, value, targetPlist = plist) => {
   try {
-    execFileSync(pb, ['-c', `Set :${key} "${value}"`, plist], { stdio: 'ignore' });
+    execFileSync(pb, ['-c', `Set :${key} "${value}"`, targetPlist], { stdio: 'ignore' });
   } catch {
-    execFileSync(pb, ['-c', `Add :${key} string "${value}"`, plist], { stdio: 'ignore' });
+    execFileSync(pb, ['-c', `Add :${key} string "${value}"`, targetPlist], { stdio: 'ignore' });
   }
 };
 
+// Rename main executable so Electron treats the bundle as packaged (app.isPackaged === true)
+// and macOS attributes TCC permissions cleanly to HTML Review Bridge.
+const macosDir = path.join(outApp, 'Contents/MacOS');
+const oldExec = path.join(macosDir, 'Electron');
+const newExec = path.join(macosDir, 'HTML Review Bridge');
+if (existsSync(oldExec)) {
+  renameSync(oldExec, newExec);
+}
+
+setPlist('CFBundleExecutable', 'HTML Review Bridge');
 setPlist('CFBundleName', 'HTML Review Bridge');
 setPlist('CFBundleDisplayName', 'HTML Review Bridge');
 setPlist('CFBundleIdentifier', 'com.htmlreviewbridge.app');
@@ -158,8 +168,76 @@ setPlist('CFBundleIconFile', 'icon.icns');
 setPlist('CFBundleShortVersionString', '1.1.1');
 setPlist('NSScreenCaptureUsageDescription', 'HTML Review Bridge needs Screen Recording permission to capture selected review areas and run offline local OCR.');
 
-execFileSync('codesign', ['--force', '--deep', '--sign', '-', outApp], { stdio: 'inherit' });
-console.log(`Packaged: ${outApp}`);
+// Rename helper app bundles, executables, and bundle identifiers to match HTML Review Bridge
+const helperSpecs = [
+  ['Electron Helper', 'HTML Review Bridge Helper', 'com.htmlreviewbridge.app.helper'],
+  ['Electron Helper (GPU)', 'HTML Review Bridge Helper (GPU)', 'com.htmlreviewbridge.app.helper.GPU'],
+  ['Electron Helper (Plugin)', 'HTML Review Bridge Helper (Plugin)', 'com.htmlreviewbridge.app.helper.Plugin'],
+  ['Electron Helper (Renderer)', 'HTML Review Bridge Helper (Renderer)', 'com.htmlreviewbridge.app.helper.Renderer']
+];
+const frameworksDir = path.join(outApp, 'Contents/Frameworks');
+for (const [oldBase, newBase, helperId] of helperSpecs) {
+  const oldBundle = path.join(frameworksDir, `${oldBase}.app`);
+  const newBundle = path.join(frameworksDir, `${newBase}.app`);
+  if (existsSync(oldBundle)) {
+    renameSync(oldBundle, newBundle);
+  }
+  const oldHelperExec = path.join(newBundle, 'Contents/MacOS', oldBase);
+  const newHelperExec = path.join(newBundle, 'Contents/MacOS', newBase);
+  if (existsSync(oldHelperExec)) {
+    renameSync(oldHelperExec, newHelperExec);
+  }
+  const helperPlist = path.join(newBundle, 'Contents/Info.plist');
+  if (existsSync(helperPlist)) {
+    setPlist('CFBundleExecutable', newBase, helperPlist);
+    setPlist('CFBundleName', newBase, helperPlist);
+    setPlist('CFBundleDisplayName', newBase, helperPlist);
+    setPlist('CFBundleIdentifier', helperId, helperPlist);
+  }
+}
+
+function resolveCodesignIdentity() {
+  const explicit = process.env.MAC_CODESIGN_IDENTITY?.trim();
+  if (explicit) return explicit;
+  try {
+    const out = execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    for (const pattern of [/Developer ID Application:[^"\n]+/, /HTML Review Bridge Dev/]) {
+      const match = out.match(pattern);
+      if (match?.[0]) return match[0].trim();
+    }
+  } catch {
+    // Keychain unavailable (e.g. CI or sandbox) — fall back to ad-hoc
+  }
+  return '-';
+}
+
+// Strip stray extended attributes and sign inner-to-outer for clean macOS TCC validation
+try {
+  execFileSync('xattr', ['-cr', outApp], { stdio: 'ignore' });
+} catch {
+  // Ignore if xattr is unavailable
+}
+
+const signIdentity = resolveCodesignIdentity();
+const signTarget = (target, deep = false) => {
+  if (!existsSync(target)) return;
+  const args = ['--force'];
+  if (deep) args.push('--deep');
+  args.push('--sign', signIdentity, target);
+  execFileSync('codesign', args, { stdio: 'inherit' });
+};
+
+signTarget(path.join(resourcesDir, 'hrb-vision-ocr'));
+signTarget(path.join(resourcesDir, 'hrb-window-info'));
+for (const [, newBase] of helperSpecs) {
+  signTarget(path.join(frameworksDir, `${newBase}.app`), true);
+}
+signTarget(path.join(frameworksDir, 'Electron Framework.framework'), true);
+signTarget(outApp, true);
+console.log(`Packaged: ${outApp} (codesign: ${signIdentity === '-' ? 'ad-hoc' : signIdentity})`);
 
 if (process.argv.includes('--install')) {
   mkdirSync(installDir, { recursive: true });

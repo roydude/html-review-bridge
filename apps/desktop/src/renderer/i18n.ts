@@ -145,7 +145,21 @@ export interface RendererCopy {
     applyBtn: string;
     permissionTitle: string;
     permissionStatusPrefix: string;
+    permissionPostUpdateBadge: string;
+    permissionPostUpdateHint: string;
+    permissionGrantedHint: string;
+    permissionStaleHint: string;
+    permissionResetDoneHint: string;
+    resetPermissionBtn: string;
     openSystemSettingsBtn: string;
+    relaunchAppBtn: string;
+    updateAvailableTitle: string;
+    updateReleaseNotesLink: (version: string) => string;
+    updateDownloadBtn: string;
+    checkUpdatesBtn: string;
+    checkingUpdatesBtn: string;
+    upToDateLabel: string;
+    updateCheckFailedLabel: string;
     extensionTitle: string;
     extensionDesc: string;
     extensionConnectedBadge: string;
@@ -315,7 +329,21 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       applyBtn: 'Apply',
       permissionTitle: '2. Screen Recording Permission (One-time)',
       permissionStatusPrefix: 'Current status',
+      permissionPostUpdateBadge: 'Post-update check',
+      permissionPostUpdateHint: 'Updated to a new build. Click Reset & Re-grant to clear the old macOS permission, open System Settings, and relaunch.',
+      permissionGrantedHint: 'Screen capture and offline local OCR are ready.',
+      permissionStaleHint: 'Still prompted even when enabled in System Settings? Click Reset & Re-grant, turn it on again, then restart.',
+      permissionResetDoneHint: 'Opened System Settings. Enable HTML Review Bridge, then click Restart App.',
+      resetPermissionBtn: 'Reset & Re-grant',
       openSystemSettingsBtn: 'Open System Settings',
+      relaunchAppBtn: 'Restart App',
+      updateAvailableTitle: 'Update to the latest version!',
+      updateReleaseNotesLink: (version) => `v${version} Release Notes`,
+      updateDownloadBtn: 'Download Update',
+      checkUpdatesBtn: 'Check for Updates',
+      checkingUpdatesBtn: 'Checking...',
+      upToDateLabel: 'Up to date',
+      updateCheckFailedLabel: 'Could not reach GitHub',
       extensionTitle: '3. Browser Precision Picker (Chrome · Edge)',
       extensionDesc: 'Screen capture works out of the box. Load the optional Chrome/Edge extension to lock comments onto exact DOM elements and selectors.',
       extensionConnectedBadge: 'Connected',
@@ -483,7 +511,21 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       applyBtn: '적용',
       permissionTitle: '2. 화면 캡처 권한 (최초 1회)',
       permissionStatusPrefix: '현재 상태',
+      permissionPostUpdateBadge: '업데이트 후 1회 확인',
+      permissionPostUpdateHint: '새 버전으로 업데이트되었습니다. 아래 버튼을 누르면 이전 권한을 초기화하고 시스템 설정을 연 뒤 앱을 다시 실행합니다.',
+      permissionGrantedHint: '화면 영역 캡처와 오프라인 로컬 OCR을 바로 사용할 수 있습니다.',
+      permissionStaleHint: '시스템 설정에 켜져 있는데도 캡처가 안 되면 아래 버튼으로 초기화 후 다시 허용하고 재시작해 주세요.',
+      permissionResetDoneHint: '시스템 설정을 열었습니다. HTML Review Bridge를 켠 뒤 앱을 재시작해 주세요.',
+      resetPermissionBtn: '권한 초기화 후 다시 허용',
       openSystemSettingsBtn: '시스템 설정 열기',
+      relaunchAppBtn: '앱 재시작',
+      updateAvailableTitle: '새로운 버전으로 업데이트해보세요!',
+      updateReleaseNotesLink: (version) => `v${version} 릴리즈 노트`,
+      updateDownloadBtn: '업데이트하기',
+      checkUpdatesBtn: '업데이트 확인',
+      checkingUpdatesBtn: '확인 중...',
+      upToDateLabel: '최신 버전입니다',
+      updateCheckFailedLabel: 'GitHub 연결 실패',
       extensionTitle: '3. 브라우저 정밀 선택 연결 (Chrome · Edge)',
       extensionDesc: '지금처럼 화면 캡처만 써도 충분해요. Chrome/Edge에서 버튼·문구 위치까지 정밀하게 잡으려면 확장 프로그램을 불러와 연결할 수 있어요.',
       extensionConnectedBadge: '연결됨',
