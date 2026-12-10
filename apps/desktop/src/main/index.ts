@@ -38,11 +38,14 @@ import {
   captureActiveDisplaySnapshot,
   createOverlayWindow,
   cropSnapshotWithContext,
+  getCurrentBuildFingerprint,
   getPreloadPath,
   getScreenPermissionStatus,
+  scheduleDetachedPermissionResetAndRelaunch,
   type ActiveSnapshot
 } from './overlay.js';
 import { ReviewStore, type HubMode, type PostSendAction, type SubmitKeyMode } from './store.js';
+import { checkForAppUpdate, isAllowedReleaseUrl, type UpdateInfo } from './updater.js';
 import { DocumentWatcher } from './watcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +67,9 @@ if (!gotLock) {
 let store: ReviewStore;
 let storeFileWatcher: FSWatcher | null = null;
 let cleanupTimer: ReturnType<typeof setInterval> | null = null;
+let updateCheckTimer: ReturnType<typeof setTimeout> | null = null;
+let latestUpdateInfo: UpdateInfo | null = null;
+let permissionPromptReason: 'updated' | 'first_launch' | null = null;
 const watcher = new DocumentWatcher();
 
 const nativeBridge = new NativeBridgeServer((msg) => {
@@ -409,6 +415,11 @@ function showOrUpdateHub(expanded = false): void {
   }
   hubWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   void hubWindow.loadURL(`${RENDERER_URL}#hub`);
+  hubWindow.webContents.on('render-process-gone', () => {
+    if (hubWindow && !hubWindow.isDestroyed()) {
+      void hubWindow.loadURL(`${RENDERER_URL}#hub`);
+    }
+  });
   hubWindow.on('closed', () => {
     hubWindow = null;
   });
@@ -432,6 +443,11 @@ function openOnboardingWindow(): void {
     }
   });
   void onboardWindow.loadURL(`${RENDERER_URL}#onboarding`);
+  onboardWindow.webContents.on('render-process-gone', () => {
+    if (onboardWindow && !onboardWindow.isDestroyed()) {
+      void onboardWindow.loadURL(`${RENDERER_URL}#onboarding`);
+    }
+  });
   onboardWindow.on('closed', () => {
     onboardWindow = null;
   });
@@ -452,8 +468,12 @@ async function triggerAnnotationMode(): Promise<void> {
     return;
   }
 
+  const prevPerm = getScreenPermissionStatus();
   const snapshot = await captureActiveDisplaySnapshot();
   currentSnapshot = snapshot;
+  if (snapshot.dataUrl && prevPerm !== 'granted') {
+    broadcastStateUpdated();
+  }
 
   overlayWindow = createOverlayWindow(PRELOAD_PATH, RENDERER_URL, snapshot.displayBounds);
   overlayWindow.on('closed', () => {
@@ -487,11 +507,40 @@ function formatMenuShortcut(acc: string): string {
     .join(' + ');
 }
 
+async function refreshUpdateInfo(): Promise<UpdateInfo | null> {
+  const info = await checkForAppUpdate(app.getVersion());
+  if (info) {
+    latestUpdateInfo = info;
+    rebuildTrayMenu();
+    broadcastStateUpdated();
+  }
+  return info;
+}
+
 function rebuildTrayMenu(): void {
   if (!tray || !store) return;
   const settings = store.getSettings();
   const ko = settings.language === 'ko';
   const hubVisible = Boolean(hubWindow && !hubWindow.isDestroyed() && hubWindow.isVisible());
+  const updateItem: Electron.MenuItemConstructorOptions = latestUpdateInfo?.available
+    ? {
+        label: ko
+          ? `새 버전 업데이트하기 (v${latestUpdateInfo.latestVersion})`
+          : `Download Update (v${latestUpdateInfo.latestVersion})`,
+        click: () => {
+          openOnboardingWindow();
+          if (latestUpdateInfo?.downloadUrl && isAllowedReleaseUrl(latestUpdateInfo.downloadUrl)) {
+            void shell.openExternal(latestUpdateInfo.downloadUrl);
+          }
+        }
+      }
+    : {
+        label: ko ? '업데이트 확인' : 'Check for Updates',
+        click: () => {
+          void refreshUpdateInfo().then(() => openOnboardingWindow());
+        }
+      };
+
   const menu = Menu.buildFromTemplate([
     {
       label: `${ko ? '코멘트 남기기' : 'Leave Comment'} (${formatMenuShortcut(settings.shortcut)})`,
@@ -515,6 +564,7 @@ function rebuildTrayMenu(): void {
       }
     },
     { type: 'separator' },
+    updateItem,
     { label: ko ? '설정 및 안내' : 'Settings & Getting Started', click: () => openOnboardingWindow() },
     { type: 'separator' },
     { label: ko ? '종료' : 'Quit', click: () => app.quit() }
@@ -533,6 +583,10 @@ function setupTray(): void {
 function registerIpcHandlers(): void {
   ipcMain.handle('hrb:get-state', () => {
     const active = store.getActiveSession();
+    const screenPermission = getScreenPermissionStatus();
+    if (screenPermission === 'granted') {
+      permissionPromptReason = null;
+    }
     return {
       activeSession: active,
       sessions: store.listSessions(),
@@ -540,7 +594,10 @@ function registerIpcHandlers(): void {
       settings: store.getSettings(),
       shortcutRegistered,
       extensionConnected: nativeBridge.isExtensionDomReady(),
-      screenPermission: getScreenPermissionStatus(),
+      screenPermission,
+      permissionPromptReason,
+      appVersion: app.getVersion(),
+      updateInfo: latestUpdateInfo,
       exportedBundleCount: store.listExportedBundles().length
     };
   });
@@ -1056,9 +1113,50 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle('hrb:open-screen-permission-settings', () => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.close();
+      overlayWindow = null;
+    }
     if (process.platform === 'darwin') {
       void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
     }
+    return true;
+  });
+
+  ipcMain.handle('hrb:reset-screen-permission', async () => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.close();
+      overlayWindow = null;
+    }
+    if (process.platform === 'darwin') {
+      const res = await scheduleDetachedPermissionResetAndRelaunch();
+      if (res.shouldExitNow) {
+        // Exit immediately so macOS tccutil runs cleanly while the app is stopped (no white-screen SIGKILL)
+        setTimeout(() => app.exit(0), 60);
+      }
+      return { ok: true, resetOk: res.scheduled };
+    }
+    return { ok: true, resetOk: true };
+  });
+
+  ipcMain.handle('hrb:relaunch-app', () => {
+    app.relaunch();
+    app.exit(0);
+    return true;
+  });
+
+  ipcMain.handle('hrb:check-for-updates', async () => {
+    return refreshUpdateInfo();
+  });
+
+  ipcMain.handle('hrb:open-update-download', (_evt, url?: string) => {
+    const target =
+      typeof url === 'string' && isAllowedReleaseUrl(url)
+        ? url
+        : latestUpdateInfo?.downloadUrl && isAllowedReleaseUrl(latestUpdateInfo.downloadUrl)
+          ? latestUpdateInfo.downloadUrl
+          : 'https://github.com/roydude/html-review-bridge/releases/latest';
+    void shell.openExternal(target);
     return true;
   });
 
@@ -1264,16 +1362,48 @@ app.whenReady().then(() => {
   if (active?.canonicalPath) {
     watchSessionFile(active.canonicalPath);
   }
-  if (store.listSessions().length === 0) {
+
+  // On macOS, detect first launch or newly updated build before the user hits capture mid-flow.
+  // If Screen Recording is not granted on a new build, clear any stale previous-build TCC entry
+  // once and proactively show the Settings permission card (similar to Orca's post-update flow).
+  const currentFingerprint = getCurrentBuildFingerprint(app.getVersion());
+  const prevFingerprint = store.getSettings().lastSeenBuildFingerprint ?? null;
+  let openSettingsForPermission = false;
+
+  if (process.platform === 'darwin') {
+    const perm = getScreenPermissionStatus();
+    if (perm === 'granted') {
+      if (prevFingerprint !== currentFingerprint) {
+        store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
+      }
+    } else if (prevFingerprint !== currentFingerprint) {
+      permissionPromptReason = prevFingerprint ? 'updated' : 'first_launch';
+      store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
+      openSettingsForPermission = true;
+    }
+  } else if (prevFingerprint !== currentFingerprint) {
+    store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
+  }
+
+  if (store.listSessions().length === 0 || openSettingsForPermission) {
     openOnboardingWindow();
+    if (store.listSessions().length > 0) {
+      showOrUpdateHub(false);
+    }
   } else {
     showOrUpdateHub();
   }
+
+  // Non-blocking background check against public GitHub Releases (zero telemetry)
+  updateCheckTimer = setTimeout(() => {
+    void refreshUpdateInfo();
+  }, 2200);
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (cleanupTimer) clearInterval(cleanupTimer);
+  if (updateCheckTimer) clearTimeout(updateCheckTimer);
   if (displayReconcileTimer) clearTimeout(displayReconcileTimer);
   screen.removeListener('display-metrics-changed', scheduleDisplayReconcile);
   screen.removeListener('display-added', scheduleDisplayReconcile);

@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
 import { BrowserWindow, desktopCapturer, nativeImage, screen, systemPreferences } from 'electron';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -75,11 +75,91 @@ async function getFrontmostWindowInfo(cursorX: number, cursorY: number): Promise
   }
 }
 
+let lastScreenCaptureSucceeded = false;
+
 export function getScreenPermissionStatus(): 'granted' | 'denied' | 'not-determined' | 'unknown' {
   if (process.platform !== 'darwin') return 'granted';
   const status = systemPreferences.getMediaAccessStatus('screen');
-  if (status === 'granted' || status === 'denied' || status === 'not-determined') return status;
+  if (status === 'granted') return 'granted';
+  // macOS caches CGPreflightScreenCaptureAccess() per process; if desktopCapturer
+  // already succeeded in this session, trust live capture capability over stale cache.
+  if (lastScreenCaptureSucceeded) return 'granted';
+  if (status === 'denied' || status === 'not-determined') return status;
   return 'unknown';
+}
+
+async function resolveCurrentMacBundleId(): Promise<string> {
+  const infoPlist = path.resolve(path.dirname(process.execPath), '../Info.plist');
+  if (existsSync(infoPlist)) {
+    try {
+      const { stdout } = await execFileAsync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', infoPlist], {
+        timeout: 1500
+      });
+      const id = stdout.trim();
+      if (id) return id;
+    } catch {
+      // Fall through to default bundle id
+    }
+  }
+  return 'com.htmlreviewbridge.app';
+}
+
+export function getCurrentBuildFingerprint(appVersion: string): string {
+  try {
+    const st = statSync(process.execPath);
+    return `${appVersion}:${process.execPath}:${Math.round(st.mtimeMs)}:${st.size}`;
+  } catch {
+    return `${appVersion}:${process.execPath}`;
+  }
+}
+
+function resolveCurrentMacAppBundlePath(): string | null {
+  const macosDir = path.dirname(process.execPath);
+  const contentsDir = path.dirname(macosDir);
+  const appDir = path.dirname(contentsDir);
+  if (appDir.endsWith('.app') && existsSync(appDir)) {
+    return appDir;
+  }
+  return null;
+}
+
+/**
+ * Safely resets stale macOS TCC ScreenCapture approval AFTER the current app exits.
+ * Running `tccutil reset ScreenCapture <bundleId>` while the app itself is still alive
+ * causes macOS `tccd` to SIGKILL the Electron Renderer process (leaving a blank white window).
+ * Spawning a detached helper that waits for exit -> runs tccutil -> opens System Settings ->
+ * relaunches the app avoids the white screen completely.
+ */
+export async function scheduleDetachedPermissionResetAndRelaunch(): Promise<{
+  scheduled: boolean;
+  bundleId: string;
+  shouldExitNow: boolean;
+}> {
+  if (process.platform !== 'darwin') {
+    return { scheduled: false, bundleId: '', shouldExitNow: false };
+  }
+  lastScreenCaptureSucceeded = false;
+  const bundleId = await resolveCurrentMacBundleId();
+  const appBundlePath = resolveCurrentMacAppBundlePath();
+
+  const script = [
+    'sleep 0.5',
+    '/usr/bin/tccutil reset ScreenCapture "$1" >/dev/null 2>&1 || true',
+    'sleep 0.25',
+    '/usr/bin/open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" >/dev/null 2>&1 || true',
+    'if [ -n "$2" ] && [ -d "$2" ]; then',
+    '  sleep 0.35',
+    '  /usr/bin/open -a "$2" >/dev/null 2>&1 || true',
+    'fi'
+  ].join('\n');
+
+  const child = spawn('/bin/sh', ['-c', script, 'hrb-tcc-reset', bundleId, appBundlePath ?? ''], {
+    detached: true,
+    stdio: 'ignore'
+  });
+  child.unref();
+
+  return { scheduled: true, bundleId, shouldExitNow: Boolean(appBundlePath) };
 }
 
 export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot> {
@@ -108,6 +188,7 @@ export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot> {
     if (matched) {
       const size = matched.thumbnail.getSize();
       if (size.width > 0 && size.height > 0) {
+        lastScreenCaptureSucceeded = true;
         return {
           displayId: display.id,
           displayBounds: { ...display.bounds },

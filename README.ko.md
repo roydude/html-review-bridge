@@ -32,12 +32,67 @@
 
 ---
 
-## 사용 흐름
+## How it works
 
-1. 앱을 설치하면 상단 메뉴 바/시스템 트레이에 조용히 상주합니다. **HTML 기본 열기 앱을 바꾸거나 별도 뷰어를 켤 필요가 없습니다.** 평소처럼 Chrome·Safari·Edge 등에서 문서를 엽니다.
-2. 검토 중 사용자 지정 단축키(기본 `⌘+Shift+A` / `Ctrl+Shift+A`)를 누르면 즉시 코멘트 오버레이가 나타납니다. 영역을 드래그하거나 요소를 클릭해 코멘트를 남기고, 끝나면 원래 화면으로 바로 돌아갑니다. 원본 HTML은 수정하지 않습니다.
-3. 화면 구석의 컴팩트한 플로팅 바와 코멘트 목록에서 쌓인 항목을 확인하고, 설정에서 **English(기본값)** / **한국어**를 언제든 즉시 전환할 수 있습니다.
-4. **전달하기** 버튼으로 실행 중인 **Orca** 또는 **Claude Code**에 바로 전달하거나, **전체 복사 / 폴더 저장 / ZIP 내보내기**로 원하는 AI 도구에 붙여 넣습니다. 내장 로컬 MCP(`stdio`)를 연결하면 에이전트가 코멘트와 캡처를 직접 조회하고 해결 처리할 수 있습니다.
+**간단합니다. 설치하고, 캡처하고, 전달하세요.**
+일일이 적기 귀찮았던 위치, 환경 정보를 AI에게 대신 알려드릴게요.
+
+1. **설치:** 앱을 켜 두면 상단 메뉴 바에 조용히 상주합니다. 평소 쓰던 Chrome·Safari·Edge 그대로 사용하세요.
+2. **캡처:** `⌘+Shift+A`(`Ctrl+Shift+A`)로 수정할 영역을 드래그해 코멘트만 남기세요. 좌표, 창 크기, 문맥 캡처, 오프라인 OCR까지 자동으로 담깁니다.
+3. **전달:** Orca·Claude Code·로컬 MCP로 바로 보내거나 복사·내보내기 한 번으로 끝. 수정이 끝날 때까지 원본 캡처를 보며 직접 확인하고 완료 처리할 수 있습니다.
+
+## 설치 및 빠른 시작
+
+### 1. 설치 파일 다운로드 (일반 사용자 권장)
+
+[GitHub Releases (최신 버전)](https://github.com/roydude/html-review-bridge/releases/latest)에서 OS에 맞는 설치 파일을 내려받습니다.
+
+#### macOS (Apple Silicon `.dmg`)
+
+1. `HTML-Review-Bridge-vX.Y.Z-mac-arm64.dmg`를 내려받아 열고 **HTML Review Bridge.app**을 `/Applications`(응용 프로그램) 폴더로 드래그합니다.
+2. **최초 실행 안내 (미공증 오픈소스 빌드):** 현재 배포본은 유료 Apple Developer ID 공증 없이 임시(ad-hoc) 서명되어 있습니다. macOS Gatekeeper에서 *"열 수 없음"* 또는 *"손상되었기 때문에 열 수 없음"* 경고가 뜨면 터미널에서 아래 명령을 1회 실행한 뒤 앱을 엽니다.
+   ```bash
+   xattr -cr "/Applications/HTML Review Bridge.app"
+   ```
+3. **화면 녹화 권한 허용 (최초 1회):** **시스템 설정 -> 개인정보 보호 및 보안 -> 화면 및 시스템 오디오 녹음**에서 **HTML Review Bridge**를 켜고 앱을 재시작합니다.
+   - **이전 버전에서 업데이트한 경우:** macOS는 임시 서명 앱의 권한을 빌드별 서명 해시에 묶어 두므로, 업데이트 후 토글이 켜져 있어도 실제 캡처가 차단될 수 있습니다. 앱의 **설정 -> 2. 화면 캡처 권한 -> 권한 초기화 후 다시 허용**을 누르거나(`tccutil reset ScreenCapture com.htmlreviewbridge.app`), 다시 켠 뒤 앱을 재시작해 주세요.
+
+#### Windows (x64 `.exe`)
+
+1. `HTML-Review-Bridge-Setup-X.Y.Z-win-x64.exe`를 내려받아 설치 프로그램을 실행합니다.
+2. Windows Defender SmartScreen 경고가 나타나면 **추가 정보 -> 실행**을 선택합니다.
+3. 설치 후 실행하면 작업 표시줄 알림 영역에 조용히 상주합니다.
+
+### 2. 선택 Chrome / Edge DOM 부스터 확장 설치
+
+화면 오버레이 모드는 브라우저 확장 없이 바로 동작합니다. Chrome/Edge에서 정확한 DOM 요소 선택과 스크롤 추종 핀까지 사용하려면 아래 단계를 1회 진행하세요.
+
+1. [GitHub Releases](https://github.com/roydude/html-review-bridge/releases/latest)에서 `HTML-Review-Bridge-Chrome-Extension-vX.Y.Z.zip`을 받아 압축을 풀거나, 데스크톱 앱의 **설정 -> 3. 브라우저 정밀 선택 연결 (Chrome · Edge)**에서 **확장 폴더 열기**를 누릅니다.
+2. Chrome 또는 Edge에서 `chrome://extensions`(Edge: `edge://extensions`)를 열고 **개발자 모드**를 켠 뒤, **압축해제된 확장 프로그램을 로드**에서 확장 폴더를 선택합니다.
+3. 로컬 `.html` 파일(`file://`)에서도 DOM 부스트를 사용하려면 확장 세부정보에서 **파일 URL에 대한 액세스 허용**을 켭니다.
+
+### 3. 소스 코드 빌드 및 로컬 설치 (개발자용)
+
+**사전 요구 사항:** Node.js `22+`, `pnpm` `10+`
+
+```bash
+# 1. 저장소 클론 및 의존성 설치
+git clone https://github.com/roydude/html-review-bridge.git
+cd html-review-bridge
+pnpm install
+
+# 2. 전체 워크스페이스 빌드 (core + mcp + extension + desktop)
+pnpm build
+
+# 3. 타입체크 및 단위·통합 테스트 실행
+pnpm typecheck
+pnpm test
+
+# 4. macOS 앱 패키징 및 ~/Applications 설치 (개발 실행: pnpm --filter @html-review-bridge/desktop dev)
+pnpm install:mac
+```
+
+> **macOS 로컬 재빌드 팁:** `package-mac.mjs`는 키체인에 `Developer ID Application` 인증서나 `HTML Review Bridge Dev` 이름의 로컬 자체 서명 코드 서명 인증서(또는 `MAC_CODESIGN_IDENTITY` 환경 변수)가 있으면 자동으로 해당 인증서로 서명해 재빌드 시에도 macOS 화면 녹화 권한이 유지됩니다. 없으면 임시 서명(`-`)으로 폴백합니다.
 
 ## 어디에서 열든 쓰려면 (2-Tier 하이브리드)
 
@@ -61,7 +116,7 @@
    - **원클릭 전송:** 드로어의 **전달하기** 화면에서 실행 중인 **Orca 에이전트(채팅/터미널)** 또는 **Claude Code (`--resume` / 새 대화 명시)** 로 묶음을 바로 전달합니다. 전송에 실패하면 번들 폴더 경로를 클립보드에 자동 복사해 폴백합니다.
 3. **인앱 질의·추가 어댑터 (후속):** 대상별 공식 SDK/CLI/API가 지원하는 범위에서 확장하며, 화면 자동 입력은 기본 방식으로 쓰지 않습니다.
 
-## 프로젝트 구조 및 빠른 시작
+## 프로젝트 구조
 
 ```text
 html-review-bridge/
@@ -73,34 +128,6 @@ html-review-bridge/
 ├── docs/                # 상세 기획 문서 및 인터랙티브 디자인 시안
 └── assets/              # 브랜드 심볼, 히어로 배너, 서비스 소개 GIF
 ```
-
-### 일반 사용자 설치 (GitHub Releases)
-
-- [GitHub Releases](https://github.com/roydude/html-review-bridge/releases)에서 OS에 맞는 설치 파일(macOS `.dmg`, Windows `.exe`, 선택 확장 `.zip`)을 내려받아 설치합니다.
-- 버전 태그(`v1.0.0` 등)를 푸시하면 `.github/workflows/release.yml`이 macOS/Windows 설치 파일과 확장 묶음을 자동 빌드해 Releases에 업로드합니다.
-
-### 개발 환경 실행 및 macOS 로컬 설치
-
-```bash
-# 1. 의존성 설치
-pnpm install
-
-# 2. 전체 워크스페이스 빌드 (core + mcp + extension + desktop)
-pnpm build
-
-# 3. 타입체크 및 단위·통합 테스트 실행
-pnpm typecheck
-pnpm test
-
-# 4. macOS 앱 패키징 및 ~/Applications 설치
-pnpm install:mac
-```
-
-### 선택 Chrome/Edge DOM 부스터 불러오기
-
-1. 앱 설정의 **3. 브라우저 정밀 선택 연결 (Chrome · Edge)**에서 **확장 폴더 열기** 버튼을 누르거나(`pnpm build:extension`으로 `apps/extension/dist` 빌드), 해당 폴더 경로를 확인합니다.
-2. Chrome 또는 Edge에서 `chrome://extensions`를 열고 **개발자 모드**를 켠 뒤 **압축해제된 확장 프로그램을 로드**에서 열린 확장 폴더를 선택합니다.
-3. 로컬 `.html` 파일(`file://`)에서도 DOM 부스트를 사용하려면 확장 세부정보에서 **파일 URL에 대한 액세스 허용**을 켭니다.
 
 ## 보안 및 격리 원칙
 

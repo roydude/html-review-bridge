@@ -7,6 +7,7 @@ import { buildAgentHandoffPrompt, buildMcpConfigSnippet, mergeLiveOrcaTargets, p
 import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from '../src/main/exporter.js';
 import { decodeNativeMessages, encodeNativeMessage, generateNativeManifest } from '../src/main/native-bridge.js';
 import { hashFileSha256, ReviewStore } from '../src/main/store.js';
+import { compareSemver, isAllowedReleaseUrl, pickInstallerDownloadUrl } from '../src/main/updater.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_REPORT = path.resolve(__dirname, '../../../fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
@@ -300,5 +301,46 @@ describe('Single-item image copy, configured exportRootDir, and safe auto-cleanu
     expect(removed).toEqual([single.outputDir]);
     expect(existsSync(single.outputDir)).toBe(false);
     expect(existsSync(unrelatedFile)).toBe(true);
+  });
+});
+
+describe('Update checker (semver comparison, allowlisted GitHub URLs, OS installer picker)', () => {
+  it('compares semantic versions accurately with or without v-prefix', () => {
+    expect(compareSemver('v1.2.0', '1.1.1')).toBe(1);
+    expect(compareSemver('1.1.2', 'v1.1.1')).toBe(1);
+    expect(compareSemver('v1.1.1', '1.1.1')).toBe(0);
+    expect(compareSemver('1.0.9', '1.1.0')).toBe(-1);
+  });
+
+  it('picks matching OS installer asset and rejects non-repo URLs', () => {
+    const fallback = 'https://github.com/roydude/html-review-bridge/releases/tag/v1.2.0';
+    const assets = [
+      {
+        name: 'HTML-Review-Bridge-v1.2.0-mac-arm64.dmg',
+        browser_download_url: 'https://github.com/roydude/html-review-bridge/releases/download/v1.2.0/HTML-Review-Bridge-v1.2.0-mac-arm64.dmg'
+      },
+      {
+        name: 'HTML-Review-Bridge-Setup-1.2.0-win-x64.exe',
+        browser_download_url: 'https://github.com/roydude/html-review-bridge/releases/download/v1.2.0/HTML-Review-Bridge-Setup-1.2.0-win-x64.exe'
+      },
+      {
+        name: 'HTML-Review-Bridge-Chrome-Extension-v1.2.0.zip',
+        browser_download_url: 'https://github.com/roydude/html-review-bridge/releases/download/v1.2.0/HTML-Review-Bridge-Chrome-Extension-v1.2.0.zip'
+      }
+    ];
+
+    expect(pickInstallerDownloadUrl(assets, 'darwin', fallback)).toContain('mac-arm64.dmg');
+    expect(pickInstallerDownloadUrl(assets, 'win32', fallback)).toContain('win-x64.exe');
+    expect(pickInstallerDownloadUrl(assets, 'linux', fallback)).toBe(fallback);
+
+    expect(isAllowedReleaseUrl(fallback)).toBe(true);
+    expect(isAllowedReleaseUrl('https://evil.example.com/payload.dmg')).toBe(false);
+    expect(
+      pickInstallerDownloadUrl(
+        [{ name: 'fake.dmg', browser_download_url: 'https://evil.example.com/fake.dmg' }],
+        'darwin',
+        fallback
+      )
+    ).toBe(fallback);
   });
 });

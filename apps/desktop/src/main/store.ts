@@ -34,6 +34,7 @@ export interface DesktopSettings {
   postSendAction: PostSendAction;
   submitKey: SubmitKeyMode;
   lastOrcaSessionId?: string | null;
+  lastSeenBuildFingerprint?: string | null;
   ocrEnabled: boolean;
   excludeAbsolutePaths: boolean;
   exportRootDir: string;
@@ -65,6 +66,7 @@ function createDefaultState(dataDir: string): PersistedState {
       postSendAction: 'verify',
       submitKey: 'enter',
       lastOrcaSessionId: null,
+      lastSeenBuildFingerprint: null,
       ocrEnabled: true,
       excludeAbsolutePaths: true,
       exportRootDir: path.join(dataDir, 'exports'),
