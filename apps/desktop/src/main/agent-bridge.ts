@@ -265,6 +265,72 @@ export function buildAgentHandoffPrompt(
     .join('\n');
 }
 
+export type ExecFileRunner = (
+  file: string,
+  args: string[],
+  options: { timeout?: number; maxBuffer?: number; env?: NodeJS.ProcessEnv }
+) => Promise<{ stdout: string; stderr: string }>;
+
+export interface OrcaCliErrorInfo {
+  code?: string;
+  message?: string;
+}
+
+export function buildOrcaTerminalSendArgs(handle: string, prompt: string): string[] {
+  return ['terminal', 'send', '--terminal', handle, '--text', prompt, '--enter', '--json'];
+}
+
+export function parseOrcaCliJsonError(output: string | null | undefined): OrcaCliErrorInfo | null {
+  if (!output || !output.trim()) return null;
+  try {
+    const parsed = JSON.parse(output) as {
+      ok?: boolean;
+      error?: string | { code?: unknown; message?: unknown };
+    };
+    if (parsed?.ok !== false) return null;
+    if (typeof parsed.error === 'string') {
+      return { message: parsed.error };
+    }
+    if (parsed.error && typeof parsed.error === 'object') {
+      const code = typeof parsed.error.code === 'string' ? parsed.error.code : undefined;
+      const message = typeof parsed.error.message === 'string' ? parsed.error.message : undefined;
+      return { code, message: message ?? code };
+    }
+    return { message: 'Unknown Orca error' };
+  } catch {
+    return null;
+  }
+}
+
+export function formatOrcaSendError(err: unknown, language: AppLanguage = 'en'): string {
+  const ko = language === 'ko';
+  const execErr = err as { stdout?: string; stderr?: string; message?: string; code?: string } | null;
+  const jsonErr = parseOrcaCliJsonError(execErr?.stdout) ?? parseOrcaCliJsonError(execErr?.stderr);
+  const errorCode = jsonErr?.code;
+
+  if (errorCode === 'agent_prompt_blocked') {
+    return ko
+      ? '대상 터미널에 권한 또는 확인 메뉴가 열려 있어 전송이 보류되었습니다. Orca 터미널에서 확인 후 다시 시도해 주세요. 번들 경로를 클립보드에 복사했습니다.'
+      : 'The target terminal is waiting on a permission or confirmation prompt. Resolve it in Orca and try again. Bundle path copied to clipboard.';
+  }
+
+  if (errorCode === 'terminal_handle_stale') {
+    return ko
+      ? '해당 터미널이 이미 종료되었거나 핸들이 만료되었습니다. 목록을 새로고침한 뒤 다시 시도해 주세요. 번들 경로를 클립보드에 복사했습니다.'
+      : 'That terminal is closed or its handle is stale. Refresh the Orca agent list and try again. Bundle path copied to clipboard.';
+  }
+
+  const detail =
+    jsonErr?.message ||
+    (typeof execErr?.stderr === 'string' && execErr.stderr.trim() ? execErr.stderr.trim() : null) ||
+    (err instanceof Error ? err.message : null) ||
+    (ko ? '알 수 없는 오류' : 'Unknown error');
+
+  return ko
+    ? `Orca 전송 실패 (${detail}). 번들 경로를 클립보드에 복사했습니다.`
+    : `Failed to send to Orca (${detail}). Bundle path copied to clipboard.`;
+}
+
 export async function sendBundleToOrca(params: {
   orcaSessionId: string;
   kind: 'chat' | 'terminal';
@@ -274,6 +340,7 @@ export async function sendBundleToOrca(params: {
   commentCount: number;
   customNote?: string;
   language?: AppLanguage;
+  execRunner?: ExecFileRunner;
 }): Promise<AgentSendResult> {
   const language: AppLanguage = params.language ?? 'en';
   const ko = language === 'ko';
@@ -286,6 +353,9 @@ export async function sendBundleToOrca(params: {
     };
   }
 
+  const runExec: ExecFileRunner =
+    params.execRunner ??
+    ((file, args, options) => execFileAsync(file, args, options));
   const env = buildExecEnv();
   const prompt = buildAgentHandoffPrompt(params.bundleDir, params.commentCount, params.customNote, language);
 
@@ -294,10 +364,18 @@ export async function sendBundleToOrca(params: {
       const fullId = params.orcaSessionId.startsWith('orca_session_id:')
         ? params.orcaSessionId
         : `orca_session_id:${params.orcaSessionId}`;
-      await execFileAsync(exe, ['agent', 'send', fullId, prompt, '--json'], {
+      const { stdout } = await runExec(exe, ['agent', 'send', fullId, prompt, '--json'], {
         timeout: 10000,
         env
       });
+      const jsonErr = parseOrcaCliJsonError(stdout);
+      if (jsonErr) {
+        return {
+          ok: false,
+          message: formatOrcaSendError({ stdout }, language),
+          bundleDir: params.bundleDir
+        };
+      }
       return {
         ok: true,
         message: ko ? 'Orca 채팅 에이전트로 검토 묶음을 전달했습니다.' : 'Sent review bundle to Orca chat agent.',
@@ -309,7 +387,7 @@ export async function sendBundleToOrca(params: {
 
     // Fallback lookup from live terminal list if caller didn't pass handle
     if (!handle) {
-      const { stdout: termOut } = await execFileAsync(exe, ['terminal', 'list', '--json'], {
+      const { stdout: termOut } = await runExec(exe, ['terminal', 'list', '--json'], {
         timeout: 6000,
         maxBuffer: 2 * 1024 * 1024,
         env
@@ -329,25 +407,18 @@ export async function sendBundleToOrca(params: {
       };
     }
 
-    await execFileAsync(
-      exe,
-      [
-        'orchestration',
-        'send',
-        '--to',
-        handle,
-        '--subject',
-        ko
-          ? `HTML Review Bridge 검토 묶음 (${params.commentCount}건)`
-          : `HTML Review Bridge Bundle (${params.commentCount})`,
-        '--type',
-        'handoff',
-        '--body',
-        prompt,
-        '--json'
-      ],
-      { timeout: 10000, env }
-    );
+    const { stdout } = await runExec(exe, buildOrcaTerminalSendArgs(handle, prompt), {
+      timeout: 10000,
+      env
+    });
+    const jsonErr = parseOrcaCliJsonError(stdout);
+    if (jsonErr) {
+      return {
+        ok: false,
+        message: formatOrcaSendError({ stdout }, language),
+        bundleDir: params.bundleDir
+      };
+    }
 
     return {
       ok: true,
@@ -357,9 +428,7 @@ export async function sendBundleToOrca(params: {
   } catch (err) {
     return {
       ok: false,
-      message: ko
-        ? `Orca 전송 실패 (${err instanceof Error ? err.message : '알 수 없는 오류'}). 번들 경로를 클립보드에 복사했습니다.`
-        : `Failed to send to Orca (${err instanceof Error ? err.message : 'Unknown error'}). Bundle path copied to clipboard.`,
+      message: formatOrcaSendError(err, language),
       bundleDir: params.bundleDir
     };
   }
