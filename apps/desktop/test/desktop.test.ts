@@ -3,7 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildAgentHandoffPrompt, buildMcpConfigSnippet, mergeLiveOrcaTargets, parseOrcaAgentListJson } from '../src/main/agent-bridge.js';
+import {
+  buildAgentHandoffPrompt,
+  buildMcpConfigSnippet,
+  buildOrcaTerminalSendArgs,
+  formatOrcaSendError,
+  mergeLiveOrcaTargets,
+  parseOrcaAgentListJson,
+  sendBundleToOrca
+} from '../src/main/agent-bridge.js';
 import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from '../src/main/exporter.js';
 import { decodeNativeMessages, encodeNativeMessage, generateNativeManifest } from '../src/main/native-bridge.js';
 import { hashFileSha256, ReviewStore } from '../src/main/store.js';
@@ -241,6 +249,75 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
     };
     expect(cfg.mcpServers['html-review-bridge'].command).toBe('node');
     expect(cfg.mcpServers['html-review-bridge'].args[0]).toContain('dist/mcp/server.cjs');
+  });
+
+  it('sends terminal bundles via `orca terminal send --enter --json` without requiring ORCA_TERMINAL_HANDLE', async () => {
+    const calls: Array<{ file: string; args: string[] }> = [];
+    const res = await sendBundleToOrca({
+      orcaSessionId: 'session-1',
+      kind: 'terminal',
+      terminalHandle: 'term_abc123',
+      bundleDir: '/tmp/review-bundle-1',
+      reviewMdPath: '/tmp/review-bundle-1/review.md',
+      commentCount: 2,
+      customNote: 'Check mobile layout',
+      language: 'en',
+      execRunner: async (file, args) => {
+        calls.push({ file, args });
+        return { stdout: JSON.stringify({ ok: true, result: { accepted: true } }), stderr: '' };
+      }
+    });
+
+    expect(res.ok).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args.slice(0, 5)).toEqual(['terminal', 'send', '--terminal', 'term_abc123', '--text']);
+    expect(calls[0].args).toContain('--enter');
+    expect(calls[0].args).toContain('--json');
+    expect(calls[0].args).not.toContain('orchestration');
+    expect(calls[0].args[5]).toContain('/tmp/review-bundle-1');
+    expect(calls[0].args[5]).toContain('Check mobile layout');
+    expect(buildOrcaTerminalSendArgs('term_xyz', 'hello')).toEqual([
+      'terminal',
+      'send',
+      '--terminal',
+      'term_xyz',
+      '--text',
+      'hello',
+      '--enter',
+      '--json'
+    ]);
+  });
+
+  it('maps Orca terminal send JSON error codes cleanly in English and Korean', async () => {
+    const blockedStdout = JSON.stringify({
+      ok: false,
+      error: { code: 'agent_prompt_blocked', message: 'permission prompt active' }
+    });
+    const staleStdout = JSON.stringify({
+      ok: false,
+      error: { code: 'terminal_handle_stale', message: 'terminal_handle_stale' }
+    });
+
+    const blockedEn = await sendBundleToOrca({
+      orcaSessionId: 'term_abc123',
+      kind: 'terminal',
+      terminalHandle: 'term_abc123',
+      bundleDir: '/tmp/review-bundle-2',
+      reviewMdPath: '/tmp/review-bundle-2/review.md',
+      commentCount: 1,
+      language: 'en',
+      execRunner: async () => {
+        const err = new Error('Command failed') as Error & { stdout?: string; stderr?: string };
+        err.stdout = blockedStdout;
+        err.stderr = '';
+        throw err;
+      }
+    });
+    expect(blockedEn.ok).toBe(false);
+    expect(blockedEn.message).toContain('permission or confirmation prompt');
+
+    const staleKo = formatOrcaSendError({ stdout: staleStdout }, 'ko');
+    expect(staleKo).toContain('종료되었거나 핸들이 만료');
   });
 });
 

@@ -2,6 +2,15 @@
 
 All notable changes to **HTML Review Bridge** are documented in this file.
 
+## [v1.1.2] - 2026-12-15
+
+Hotfix release resolving Orca terminal handoff failures when launched as a standalone desktop app.
+
+### Fixes
+
+- **Orca Terminal Handoff Without `ORCA_TERMINAL_HANDLE`:** Switched terminal agent delivery in `apps/desktop` from `orca orchestration send` (which requires a calling Orca terminal context and failed with `no_active_sender_terminal` when launched outside Orca) to `orca terminal send --terminal <handle> --text <prompt> --enter --json`.
+- **Structured Orca CLI Error Mapping:** Parses JSON errors returned on stdout by Orca CLI (`agent_prompt_blocked`, `terminal_handle_stale`, etc.) and presents concise localized English/Korean guidance instead of dumping raw CLI invocation arguments.
+
 ## [v1.1.1] - 2026-12-08
 
 Hotfix release improving multi-display responsiveness and side-docked HUD ergonomics.
