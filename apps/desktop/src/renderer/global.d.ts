@@ -13,6 +13,15 @@ export type HubMode = 'floating' | 'docked-right';
 export type PostSendAction = 'verify' | 'resolve' | 'keep';
 export type SubmitKeyMode = 'enter' | 'mod_enter';
 
+export interface UpdateInfo {
+  available: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  downloadUrl: string;
+  checkedAt: string;
+}
+
 export interface DesktopState {
   activeSession: ReviewSession | null;
   sessions: ReviewSession[];
@@ -34,6 +43,9 @@ export interface DesktopState {
   shortcutRegistered: boolean;
   extensionConnected: boolean;
   screenPermission: 'granted' | 'denied' | 'not-determined' | 'unknown';
+  permissionPromptReason?: 'updated' | 'first_launch' | null;
+  appVersion: string;
+  updateInfo: UpdateInfo | null;
   exportedBundleCount: number;
 }
 
@@ -136,6 +148,10 @@ declare global {
       copyText: (text: string) => Promise<boolean>;
       updateSettings: (patch: Record<string, unknown>) => Promise<{ settings: DesktopState['settings']; shortcutRegistered: boolean }>;
       openScreenPermissionSettings: () => Promise<boolean>;
+      resetScreenPermission: (payload?: { fromOverlay?: boolean }) => Promise<{ ok: boolean; resetOk: boolean }>;
+      relaunchApp: () => Promise<boolean>;
+      checkForUpdates: () => Promise<UpdateInfo | null>;
+      openUpdateDownload: (url?: string) => Promise<boolean>;
       openExtensionFolder: () => Promise<{ ok: boolean; path?: string }>;
       triggerAnnotate: () => Promise<void>;
       setHubExpanded: (expanded: boolean) => Promise<boolean>;

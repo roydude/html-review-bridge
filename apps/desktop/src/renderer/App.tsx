@@ -306,7 +306,7 @@ function OverlayView() {
             className="btn btn-cobalt"
             style={{ padding: '3px 9px', fontSize: 11 }}
             onMouseDown={(e) => e.stopPropagation()}
-            onClick={() => void window.hrb.openScreenPermissionSettings()}
+            onClick={() => void window.hrb.resetScreenPermission({ fromOverlay: true })}
           >
             {t.overlay.grantPermissionBtn}
           </button>
@@ -754,8 +754,12 @@ function FloatingHub() {
                 )}
                 <button
                   type="button"
-                  className="icon-btn sm"
-                  data-tooltip={t.hub.settingsTooltip}
+                  className={`icon-btn sm ${state?.updateInfo?.available ? 'cobalt' : ''}`}
+                  data-tooltip={
+                    state?.updateInfo?.available
+                      ? `${t.hub.settingsTooltip} (v${state.updateInfo.latestVersion})`
+                      : t.hub.settingsTooltip
+                  }
                   data-tooltip-pos="bottom"
                   aria-label={t.hub.settingsTooltip}
                   onClick={() => void window.hrb.openSettings()}
@@ -1784,6 +1788,10 @@ function OnboardingView() {
   const [recording, setRecording] = useState(false);
   const [mcpCopied, setMcpCopied] = useState(false);
   const [extOpened, setExtOpened] = useState(false);
+  const [permResetting, setPermResetting] = useState(false);
+  const [permResetDone, setPermResetDone] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
 
   const loadState = () => {
     void window.hrb.getState().then((s) => {
@@ -1796,7 +1804,18 @@ function OnboardingView() {
 
   useEffect(() => {
     loadState();
-    return window.hrb.onStateUpdated(loadState);
+    const unsub = window.hrb.onStateUpdated(loadState);
+    const onFocus = () => loadState();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') loadState();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unsub();
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   const lang: AppLanguage = state?.settings.language ?? 'en';
@@ -1812,6 +1831,93 @@ function OnboardingView() {
 
   return (
     <div className="onboard-root">
+      {state?.updateInfo?.available && (
+        <div
+          className="onboard-card"
+          style={{
+            borderColor: 'var(--cobalt)',
+            background: 'var(--cobalt-soft)',
+            padding: '12px 16px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+            <strong style={{ fontSize: 13, color: 'var(--hud-text)' }}>
+              {t.settings.updateAvailableTitle}
+            </strong>
+            <a
+              href={state.updateInfo.releaseUrl}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => {
+                e.preventDefault();
+                void window.hrb.openUpdateDownload(state.updateInfo?.releaseUrl);
+              }}
+              style={{
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'var(--cobalt)',
+                textDecoration: 'underline',
+                textUnderlineOffset: 3,
+                cursor: 'pointer'
+              }}
+            >
+              {t.settings.updateReleaseNotesLink(state.updateInfo.latestVersion)}
+            </a>
+          </div>
+          <button
+            type="button"
+            className="btn btn-cobalt"
+            onClick={() => void window.hrb.openUpdateDownload(state.updateInfo?.downloadUrl)}
+          >
+            {t.settings.updateDownloadBtn}
+          </button>
+        </div>
+      )}
+
+      {state?.permissionPromptReason === 'updated' && state?.screenPermission !== 'granted' && (
+        <div
+          className="onboard-card"
+          style={{
+            flexDirection: 'column',
+            alignItems: 'stretch',
+            gap: 10,
+            borderColor: 'var(--amber)',
+            background: 'var(--amber-soft)'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <strong style={{ fontSize: 13 }}>{t.settings.permissionTitle}</strong>
+                <span className="badge badge-amber">{t.settings.permissionPostUpdateBadge}</span>
+              </div>
+              <p style={{ margin: '5px 0 0', fontSize: 12, color: 'var(--hud-text-2)', lineHeight: 1.5 }}>
+                {permResetDone ? t.settings.permissionResetDoneHint : t.settings.permissionPostUpdateHint}
+              </p>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-cobalt"
+                disabled={permResetting}
+                onClick={async () => {
+                  setPermResetting(true);
+                  await window.hrb.resetScreenPermission({ fromOverlay: false });
+                  setPermResetting(false);
+                  setPermResetDone(true);
+                  loadState();
+                }}
+              >
+                {t.settings.resetPermissionBtn}
+              </button>
+              <button type="button" className="btn" onClick={() => void window.hrb.relaunchApp()}>
+                {t.settings.relaunchAppBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <p style={{ margin: 0, fontSize: 13, color: 'var(--hud-text-2)', lineHeight: 1.55 }}>
         {t.settings.intro}
       </p>
@@ -1933,17 +2039,47 @@ function OnboardingView() {
         </div>
       </div>
 
-      <div className="onboard-card">
-        <div>
-          <strong style={{ fontSize: 13 }}>{t.settings.permissionTitle}</strong>
-          <p style={{ margin: '5px 0 0', fontSize: 12, color: 'var(--hud-text-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>{t.settings.permissionStatusPrefix}:</span>
-            <span className={`badge ${permInfo.cls}`}>{permInfo.label}</span>
-          </p>
+      <div className="onboard-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: 13 }}>{t.settings.permissionTitle}</strong>
+            <p style={{ margin: '5px 0 0', fontSize: 12, color: 'var(--hud-text-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>{t.settings.permissionStatusPrefix}:</span>
+              <span className={`badge ${permInfo.cls}`}>{permInfo.label}</span>
+            </p>
+          </div>
+          {state?.screenPermission !== 'granted' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-cobalt"
+                disabled={permResetting}
+                onClick={async () => {
+                  setPermResetting(true);
+                  await window.hrb.resetScreenPermission({ fromOverlay: false });
+                  setPermResetting(false);
+                  setPermResetDone(true);
+                  loadState();
+                }}
+              >
+                {t.settings.resetPermissionBtn}
+              </button>
+              <button type="button" className="btn" onClick={() => void window.hrb.openScreenPermissionSettings()}>
+                {t.settings.openSystemSettingsBtn}
+              </button>
+              <button type="button" className="btn" onClick={() => void window.hrb.relaunchApp()}>
+                {t.settings.relaunchAppBtn}
+              </button>
+            </div>
+          )}
         </div>
-        <button type="button" className="btn" onClick={() => void window.hrb.openScreenPermissionSettings()}>
-          {t.settings.openSystemSettingsBtn}
-        </button>
+        <p style={{ margin: 0, fontSize: 11.5, color: 'var(--hud-text-2)', lineHeight: 1.5 }}>
+          {state?.screenPermission === 'granted'
+            ? t.settings.permissionGrantedHint
+            : permResetDone
+              ? t.settings.permissionResetDoneHint
+              : t.settings.permissionStaleHint}
+        </p>
       </div>
 
       <div className="onboard-card">
@@ -2040,7 +2176,31 @@ function OnboardingView() {
         </div>
       </div>
 
-      <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingTop: 4 }}>
+      <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingTop: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--hud-text-3)' }}>
+          <span>v{state?.appVersion ?? '1.1.1'}</span>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '3px 9px', fontSize: 11 }}
+            disabled={checkingUpdate}
+            onClick={async () => {
+              setCheckingUpdate(true);
+              setUpdateCheckMsg(null);
+              const info = await window.hrb.checkForUpdates();
+              setCheckingUpdate(false);
+              if (!info) {
+                setUpdateCheckMsg(t.settings.updateCheckFailedLabel);
+              } else if (!info.available) {
+                setUpdateCheckMsg(t.settings.upToDateLabel);
+              }
+              loadState();
+            }}
+          >
+            {checkingUpdate ? t.settings.checkingUpdatesBtn : t.settings.checkUpdatesBtn}
+          </button>
+          {updateCheckMsg && <span style={{ color: 'var(--hud-text-2)' }}>{updateCheckMsg}</span>}
+        </div>
         <button type="button" className="btn btn-coral" onClick={() => void window.hrb.hideOnboarding()}>
           {t.settings.doneBtn}
         </button>

@@ -35,10 +35,66 @@
 
 ## How it works
 
-1. **Stay in your browser:** HTML Review Bridge runs quietly in your menu bar / system tray. You never need to switch your default HTML app or open a separate viewer—keep using Chrome, Safari, Arc, or Edge.
-2. **Capture with one shortcut:** Press your global shortcut (default `⌘+Shift+A` / `Ctrl+Shift+A`) to bring up a transparent capture overlay. Drag a region or click to add a comment, then return immediately to your page. Your original HTML file is never modified.
-3. **Review in a compact floating HUD:** Manage open comments from a draggable icon pill and collapsible drawer, add quick capture-free notes, copy a single item with its screenshot path, or switch between **English (default)** and **Korean** in Settings.
-4. **Hand off to any AI agent:** Send a full review bundle directly to **Orca** or **Claude Code** in one click, let agents pull comments and screenshots live via the built-in **local `stdio` MCP server**, or copy/export a folder or ZIP bundle for any chat tool.
+**It's simple. Install, capture, and send.**
+Stop typing out element locations, screen sizes, and context—HTML Review Bridge hands them straight to your AI agent for you.
+
+1. **Install:** Run it quietly in your menu bar—keep using Chrome, Safari, Arc, or Edge as usual.
+2. **Capture:** Press `⌘+Shift+A` (`Ctrl+Shift+A`), drag what needs changing, and leave a short note. Location, window dimensions, context crop, and offline OCR are attached automatically.
+3. **Send:** Hand off to Orca, Claude Code, local MCP, or Copy/Export in one click—and keep the original crop in your Verify list until you check the fix yourself.
+
+## Installation & Quick Start
+
+### 1. Download Prebuilt Installer (Recommended)
+
+Download the latest binaries from [GitHub Releases (Latest)](https://github.com/roydude/html-review-bridge/releases/latest):
+
+#### macOS (Apple Silicon `.dmg`)
+
+1. Download `HTML-Review-Bridge-vX.Y.Z-mac-arm64.dmg`, open it, and drag **HTML Review Bridge.app** into `/Applications`.
+2. **First launch (unsigned open-source build):** Release builds are currently ad-hoc signed rather than notarized with a paid Apple Developer ID. If macOS Gatekeeper warns that the app *"cannot be opened"* or *"is damaged"*, clear the quarantine attribute once in Terminal:
+   ```bash
+   xattr -cr "/Applications/HTML Review Bridge.app"
+   ```
+   Then launch **HTML Review Bridge** from `/Applications`.
+3. **Grant Screen Recording permission (one-time):** Open **System Settings -> Privacy & Security -> Screen & System Audio Recording**, enable **HTML Review Bridge**, and restart the app.
+   - **Updating from a previous version:** macOS binds ad-hoc permissions to each build's signature hash, so the toggle may still look ON while blocking captures after an update. Click **Settings -> 2. Screen Recording Permission -> Reset & Re-grant** (or run `tccutil reset ScreenCapture com.htmlreviewbridge.app`), toggle it ON again, and restart the app.
+
+#### Windows (x64 `.exe`)
+
+1. Download `HTML-Review-Bridge-Setup-X.Y.Z-win-x64.exe` and run the installer.
+2. If Windows Defender SmartScreen warns about an unrecognized publisher, click **More info -> Run anyway**.
+3. Launch **HTML Review Bridge** from the Start menu; it stays ready in the notification area.
+
+### 2. Optional Chrome / Edge DOM Booster Extension
+
+Screen Overlay mode works out of the box with zero browser setup. To add exact DOM element picking and scroll-tracking pins in Chrome or Edge:
+
+1. Either download and unzip `HTML-Review-Bridge-Chrome-Extension-vX.Y.Z.zip` from [GitHub Releases](https://github.com/roydude/html-review-bridge/releases/latest), **or** open **Settings -> 3. Browser Precision Picker (Chrome · Edge)** inside the desktop app and click **Open Extension Folder**.
+2. Visit `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked**, and select the extension folder.
+3. To enable DOM precision mode on local `file://` HTML files, open the extension's **Details** and enable **Allow access to file URLs**.
+
+### 3. Build from Source (Developers)
+
+**Prerequisites:** Node.js `22+` and `pnpm` `10+`.
+
+```bash
+# 1. Clone and install dependencies
+git clone https://github.com/roydude/html-review-bridge.git
+cd html-review-bridge
+pnpm install
+
+# 2. Build all workspaces (core + mcp + extension + desktop)
+pnpm build
+
+# 3. Run typecheck and unit/integration tests
+pnpm typecheck
+pnpm test
+
+# 4. Package macOS app and install to ~/Applications (or run dev mode via pnpm --filter @html-review-bridge/desktop dev)
+pnpm install:mac
+```
+
+> **macOS local rebuild tip:** `package-mac.mjs` automatically signs with a `Developer ID Application` certificate, a local Keychain self-signed Code Signing certificate named `HTML Review Bridge Dev`, or `MAC_CODESIGN_IDENTITY` if present—preserving macOS Screen Recording permission across local rebuilds. Otherwise it falls back to ad-hoc signing (`-`).
 
 ## Works everywhere (2-Tier Hybrid Capture)
 
@@ -71,36 +127,6 @@ html-review-bridge/
 ├── docs/                # Product specs, UX & security docs, and interactive HTML design preview
 └── assets/              # Brand symbol, hero banner, and demo GIF
 ```
-
-## Installation & Quick Start
-
-### End-User Install (GitHub Releases)
-
-- Download the installer for your OS from [GitHub Releases](https://github.com/roydude/html-review-bridge/releases) (macOS `.dmg`, Windows `.exe`, and optional Chrome/Edge extension `.zip`).
-- Pushing a version tag (e.g., `v1.0.0`) triggers `.github/workflows/release.yml` to build and publish release artifacts automatically.
-
-### Build from Source & Local macOS Install
-
-```bash
-# 1. Install dependencies
-pnpm install
-
-# 2. Build all workspaces (core + mcp + extension + desktop)
-pnpm build
-
-# 3. Run typecheck and unit/integration tests
-pnpm typecheck
-pnpm test
-
-# 4. Package macOS app and install to ~/Applications
-pnpm install:mac
-```
-
-### Load the Optional Chrome/Edge DOM Booster
-
-1. Open **Settings → 3. Browser Precision Picker (Chrome · Edge)** inside the app and click **Open Extension Folder** (or run `pnpm build:extension` and locate `apps/extension/dist`).
-2. Visit `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the opened extension folder.
-3. To use DOM precision mode on local `file://` HTML files, open the extension details and toggle **Allow access to file URLs**.
 
 ## Security & Isolation
 
