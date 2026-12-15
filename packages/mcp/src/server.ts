@@ -11,7 +11,7 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
 
   const server = new McpServer({
     name: 'html-review-bridge',
-    version: '1.1.2'
+    version: '1.1.3'
   });
 
   server.tool(

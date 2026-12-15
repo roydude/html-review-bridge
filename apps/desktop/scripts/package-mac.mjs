@@ -38,7 +38,7 @@ writeFileSync(
     {
       name: 'html-review-bridge',
       productName: 'HTML Review Bridge',
-      version: '1.1.2',
+      version: '1.1.3',
       type: 'module',
       main: './dist/main/index.js'
     },
@@ -165,7 +165,7 @@ setPlist('CFBundleName', 'HTML Review Bridge');
 setPlist('CFBundleDisplayName', 'HTML Review Bridge');
 setPlist('CFBundleIdentifier', 'com.htmlreviewbridge.app');
 setPlist('CFBundleIconFile', 'icon.icns');
-setPlist('CFBundleShortVersionString', '1.1.2');
+setPlist('CFBundleShortVersionString', '1.1.3');
 setPlist('NSScreenCaptureUsageDescription', 'HTML Review Bridge needs Screen Recording permission to capture selected review areas and run offline local OCR.');
 
 // Rename helper app bundles, executables, and bundle identifiers to match HTML Review Bridge

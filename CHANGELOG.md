@@ -2,6 +2,16 @@
 
 All notable changes to **HTML Review Bridge** are documented in this file.
 
+## [v1.1.3] - 2026-12-16
+
+Reliability and onboarding release adding macOS Screen Recording permission recovery, a lightweight telemetry-free update checker, and clearer installation docs.
+
+### Improvements & Fixes
+
+- **macOS Screen Recording Permission Recovery:** Detects missing or stale macOS Screen Recording permissions during capture and guides users directly to re-enable access without silent blank captures.
+- **Built-in GitHub Releases Update Check:** Adds a lightweight, telemetry-free update check against public GitHub Releases (`checkForAppUpdate`) with direct OS-matched installer links (`.dmg` / `.exe`) in Settings.
+- **Clearer macOS Install & Gatekeeper Guide:** Updated English and Korean READMEs with clearer installation steps for unsigned macOS builds.
+
 ## [v1.1.2] - 2026-12-15
 
 Hotfix release resolving Orca terminal handoff failures when launched as a standalone desktop app.
