@@ -41,6 +41,8 @@ import {
   getCurrentBuildFingerprint,
   getPreloadPath,
   getScreenPermissionStatus,
+  REQUEST_SCREEN_PERMISSION_ARG,
+  requestScreenPermissionRegistration,
   scheduleDetachedPermissionResetAndRelaunch,
   type ActiveSnapshot
 } from './overlay.js';
@@ -1112,12 +1114,17 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('hrb:open-screen-permission-settings', () => {
+  ipcMain.handle('hrb:open-screen-permission-settings', async () => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.close();
       overlayWindow = null;
     }
     if (process.platform === 'darwin') {
+      if (getScreenPermissionStatus() !== 'granted') {
+        await requestScreenPermissionRegistration();
+        broadcastStateUpdated();
+        await new Promise((r) => setTimeout(r, 200));
+      }
       void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
     }
     return true;
@@ -1368,7 +1375,8 @@ app.whenReady().then(() => {
   // once and proactively show the Settings permission card (similar to Orca's post-update flow).
   const currentFingerprint = getCurrentBuildFingerprint(app.getVersion());
   const prevFingerprint = store.getSettings().lastSeenBuildFingerprint ?? null;
-  let openSettingsForPermission = false;
+  const requestPermissionOnLaunch = process.platform === 'darwin' && process.argv.includes(REQUEST_SCREEN_PERMISSION_ARG);
+  let openSettingsForPermission = requestPermissionOnLaunch;
 
   if (process.platform === 'darwin') {
     const perm = getScreenPermissionStatus();
@@ -1376,6 +1384,10 @@ app.whenReady().then(() => {
       if (prevFingerprint !== currentFingerprint) {
         store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
       }
+      openSettingsForPermission = false;
+    } else if (requestPermissionOnLaunch) {
+      permissionPromptReason = 'updated';
+      store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
     } else if (prevFingerprint !== currentFingerprint) {
       permissionPromptReason = prevFingerprint ? 'updated' : 'first_launch';
       store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
@@ -1392,6 +1404,19 @@ app.whenReady().then(() => {
     }
   } else {
     showOrUpdateHub();
+  }
+
+  // If relaunched right after `tccutil reset`, probe Screen Recording first so macOS
+  // registers the current app binary in the Screen Recording list before opening System Settings.
+  if (requestPermissionOnLaunch && getScreenPermissionStatus() !== 'granted') {
+    setTimeout(() => {
+      void (async () => {
+        await requestScreenPermissionRegistration();
+        broadcastStateUpdated();
+        await new Promise((r) => setTimeout(r, 250));
+        void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+      })();
+    }, 350);
   }
 
   // Non-blocking background check against public GitHub Releases (zero telemetry)
