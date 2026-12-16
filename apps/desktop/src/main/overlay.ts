@@ -123,12 +123,35 @@ function resolveCurrentMacAppBundlePath(): string | null {
   return null;
 }
 
+export const REQUEST_SCREEN_PERMISSION_ARG = '--request-screen-permission';
+
+/**
+ * Triggers a lightweight 1x1 screen capture probe so macOS registers the current
+ * app binary in System Settings -> Privacy & Security -> Screen & System Audio Recording
+ * (and displays the native authorization prompt if status is not-determined).
+ */
+export async function requestScreenPermissionRegistration(): Promise<void> {
+  if (process.platform !== 'darwin') return;
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 1, height: 1 }
+    });
+    if (sources.some((s) => s.thumbnail.getSize().width > 0 && s.thumbnail.getSize().height > 0)) {
+      lastScreenCaptureSucceeded = true;
+    }
+  } catch {
+    // Expected when macOS denies or presents the native Screen Recording prompt
+  }
+}
+
 /**
  * Safely resets stale macOS TCC ScreenCapture approval AFTER the current app exits.
  * Running `tccutil reset ScreenCapture <bundleId>` while the app itself is still alive
  * causes macOS `tccd` to SIGKILL the Electron Renderer process (leaving a blank white window).
- * Spawning a detached helper that waits for exit -> runs tccutil -> opens System Settings ->
- * relaunches the app avoids the white screen completely.
+ * Spawning a detached helper that waits for exit -> runs tccutil -> relaunches the app with
+ * `--request-screen-permission` ensures the relaunched binary probes Screen Recording first
+ * (re-registering itself in System Settings) before opening Privacy & Security.
  */
 export async function scheduleDetachedPermissionResetAndRelaunch(): Promise<{
   scheduled: boolean;
@@ -146,10 +169,10 @@ export async function scheduleDetachedPermissionResetAndRelaunch(): Promise<{
     'sleep 0.5',
     '/usr/bin/tccutil reset ScreenCapture "$1" >/dev/null 2>&1 || true',
     'sleep 0.25',
-    '/usr/bin/open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" >/dev/null 2>&1 || true',
     'if [ -n "$2" ] && [ -d "$2" ]; then',
-    '  sleep 0.35',
-    '  /usr/bin/open -a "$2" >/dev/null 2>&1 || true',
+    `  /usr/bin/open -a "$2" --args ${REQUEST_SCREEN_PERMISSION_ARG} >/dev/null 2>&1 || true`,
+    'else',
+    '  /usr/bin/open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" >/dev/null 2>&1 || true',
     'fi'
   ].join('\n');
 
