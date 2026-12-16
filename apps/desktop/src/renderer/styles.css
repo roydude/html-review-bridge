@@ -562,27 +562,135 @@ html, body, #root {
   border-color: var(--cobalt);
 }
 
-.hud-select {
+.hud-select-wrap {
+  position: relative;
   width: 100%;
-  appearance: none;
-  -webkit-appearance: none;
-  padding: 8px 34px 8px 11px;
+  flex-shrink: 0;
+}
+
+.hud-select-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
   border-radius: 10px;
   border: 1px solid var(--hud-border);
-  background-color: var(--hud-input-bg);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 14px 14px;
+  background: var(--hud-input-bg);
   color: var(--hud-text);
   font-family: var(--font-sans);
   font-size: 12px;
+  text-align: left;
   cursor: pointer;
   outline: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-.hud-select:focus {
+.hud-select-trigger:hover {
+  border-color: rgba(37, 99, 235, 0.45);
+}
+
+.hud-select-trigger:focus-visible,
+.hud-select-trigger.open {
   border-color: var(--cobalt);
+  box-shadow: 0 0 0 2px var(--cobalt-soft);
+}
+
+.hud-select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-select-chevron {
+  flex-shrink: 0;
+  color: var(--hud-text-3);
+  transition: transform 150ms ease;
+}
+
+.hud-select-chevron.open {
+  transform: rotate(180deg);
+  color: var(--cobalt);
+}
+
+.hud-select-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  z-index: 90;
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg-strong);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: 0 14px 32px -6px rgba(15, 23, 42, 0.24), 0 4px 10px -2px rgba(15, 23, 42, 0.10);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: panelReveal 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hud-select-option {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--hud-text);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.hud-select-option:hover {
+  background: var(--hud-chip-hover);
+}
+
+.hud-select-option.selected {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  font-weight: 600;
+}
+
+.hud-select-option-tag {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--hud-chip-bg);
+  color: var(--hud-text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hud-select-option.selected .hud-select-option-tag {
+  background: rgba(37, 99, 235, 0.16);
+  color: var(--cobalt);
+}
+
+.hud-select-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-select-option-check {
+  flex-shrink: 0;
+  color: var(--cobalt);
 }
 
 .seg-mini {

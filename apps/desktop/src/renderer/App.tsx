@@ -537,6 +537,8 @@ function FloatingHub() {
   const [orcaAgents, setOrcaAgents] = useState<Array<{ orcaSessionId: string; kind: 'chat' | 'terminal'; terminalHandle?: string | null; agent: string; state: string; repo: string; workspace: string; title: string }>>([]);
   const [orcaAvailable, setOrcaAvailable] = useState<boolean | null>(null);
   const [selectedOrcaId, setSelectedOrcaId] = useState('');
+  const [orcaMenuOpen, setOrcaMenuOpen] = useState(false);
+  const orcaMenuRef = useRef<HTMLDivElement | null>(null);
   const [claudeProjectPath, setClaudeProjectPath] = useState('');
   const [claudeSessionId, setClaudeSessionId] = useState('');
   const [customNote, setCustomNote] = useState('');
@@ -615,6 +617,32 @@ function FloatingHub() {
       window.removeEventListener('blur', onUp);
     };
   }, [hubDragging]);
+
+  useEffect(() => {
+    if (!orcaMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (orcaMenuRef.current && !orcaMenuRef.current.contains(e.target as Node)) {
+        setOrcaMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOrcaMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [orcaMenuOpen]);
+
+  useEffect(() => {
+    if (!exportPreview || exportTab !== 'orca') {
+      setOrcaMenuOpen(false);
+    }
+  }, [exportPreview, exportTab]);
 
   const handleDragPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || drawerOpen) return;
@@ -1019,21 +1047,90 @@ function FloatingHub() {
                       {t.hub.orcaEmpty}
                     </div>
                   ) : (
-                    <select
-                      className="hud-select"
-                      value={selectedOrcaId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
+                    (() => {
+                      const visibleAgents = orcaAgents.slice(0, 20);
+                      const selectedAgent =
+                        visibleAgents.find((a) => a.orcaSessionId === selectedOrcaId) ?? visibleAgents[0];
+                      const formatAgentLabel = (a: (typeof visibleAgents)[number]) =>
+                        `[${a.kind === 'chat' ? t.hub.orcaKindChat : t.hub.orcaKindTerminal} · ${a.agent}] ${a.repo ? `${a.repo} — ` : ''}${a.title}`;
+                      const selectAgent = (nextId: string) => {
                         setSelectedOrcaId(nextId);
+                        setOrcaMenuOpen(false);
                         void window.hrb.updateSettings({ lastOrcaSessionId: nextId });
-                      }}
-                    >
-                      {orcaAgents.slice(0, 20).map((a) => (
-                        <option key={a.orcaSessionId} value={a.orcaSessionId}>
-                          [{a.kind === 'chat' ? t.hub.orcaKindChat : t.hub.orcaKindTerminal} · {a.agent}] {a.repo ? `${a.repo} — ` : ''}{a.title.slice(0, 36)}
-                        </option>
-                      ))}
-                    </select>
+                      };
+                      return (
+                        <div className="hud-select-wrap" ref={orcaMenuRef}>
+                          <button
+                            type="button"
+                            className={`hud-select-trigger ${orcaMenuOpen ? 'open' : ''}`}
+                            role="combobox"
+                            aria-haspopup="listbox"
+                            aria-expanded={orcaMenuOpen}
+                            onClick={() => setOrcaMenuOpen((v) => !v)}
+                            onKeyDown={(e) => {
+                              if (visibleAgents.length === 0) return;
+                              const idx = Math.max(
+                                0,
+                                visibleAgents.findIndex((a) => a.orcaSessionId === selectedAgent?.orcaSessionId)
+                              );
+                              if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                if (!orcaMenuOpen) {
+                                  setOrcaMenuOpen(true);
+                                } else {
+                                  const next = visibleAgents[(idx + 1) % visibleAgents.length];
+                                  if (next) {
+                                    setSelectedOrcaId(next.orcaSessionId);
+                                    void window.hrb.updateSettings({ lastOrcaSessionId: next.orcaSessionId });
+                                  }
+                                }
+                              } else if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                const prev = visibleAgents[(idx - 1 + visibleAgents.length) % visibleAgents.length];
+                                if (prev) {
+                                  setSelectedOrcaId(prev.orcaSessionId);
+                                  void window.hrb.updateSettings({ lastOrcaSessionId: prev.orcaSessionId });
+                                }
+                              }
+                            }}
+                          >
+                            <span className="hud-select-value" title={selectedAgent ? formatAgentLabel(selectedAgent) : ''}>
+                              {selectedAgent ? formatAgentLabel(selectedAgent) : ''}
+                            </span>
+                            <ChevronDown
+                              size={14}
+                              className={`hud-select-chevron ${orcaMenuOpen ? 'open' : ''}`}
+                            />
+                          </button>
+                          {orcaMenuOpen && (
+                            <div className="hud-select-menu" role="listbox" aria-label={t.hub.orcaSelectLabel}>
+                              {visibleAgents.map((a) => {
+                                const isSelected = a.orcaSessionId === selectedAgent?.orcaSessionId;
+                                const kindLabel = a.kind === 'chat' ? t.hub.orcaKindChat : t.hub.orcaKindTerminal;
+                                const mainLabel = `${a.repo ? `${a.repo} — ` : ''}${a.title}`;
+                                return (
+                                  <button
+                                    key={a.orcaSessionId}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={isSelected}
+                                    className={`hud-select-option ${isSelected ? 'selected' : ''}`}
+                                    title={formatAgentLabel(a)}
+                                    onClick={() => selectAgent(a.orcaSessionId)}
+                                  >
+                                    <span className="hud-select-option-tag">
+                                      {kindLabel} · {a.agent}
+                                    </span>
+                                    <span className="hud-select-option-label">{mainLabel}</span>
+                                    {isSelected && <Check size={13} className="hud-select-option-check" />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()
                   )}
                 </>
               )}
