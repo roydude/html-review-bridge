@@ -1,5 +1,6 @@
 import archiver from 'archiver';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   buildExportBundle,
@@ -27,6 +28,14 @@ export interface ZipExportResult {
   zipPath: string;
   includedCommentCount: number;
   includedCommentIds: string[];
+}
+
+/** Keep local clipboard references usable without exposing a username or volume prefix. */
+export function clipboardPath(filePath: string, excludeAbsolutePaths: boolean): string {
+  if (!excludeAbsolutePaths) return filePath;
+  const relative = path.relative(os.homedir(), filePath);
+  if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return path.basename(filePath);
+  return `~/${relative.split(path.sep).join('/')}`;
 }
 
 function safeSlug(input: string): string {
@@ -160,7 +169,7 @@ export function exportSingleCommentForCopy(
     session,
     comment,
     excludeAbsolutePaths,
-    imagePath,
+    imagePath && clipboardPath(imagePath, excludeAbsolutePaths),
     store.getSettings().language
   );
   writeFileSync(path.join(outputDir, 'review.md'), markdown, 'utf8');

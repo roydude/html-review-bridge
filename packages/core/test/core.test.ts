@@ -293,4 +293,95 @@ describe('unified Markdown + JSON export bundle', () => {
     expect(bundle.reviewMd).toContain('Keep existing color tokens');
     expect(bundle.reviewMd).toContain('Window `1280x840`');
   });
+
+  const screenSession: ReviewSession = {
+    ...session, title: 'Acme Review', targetKind: 'screen_only', canonicalPath: null,
+    projectRootPath: null, relativePath: null, fileName: null, pageUrl: null, contentHash: null
+  };
+  const screen = comments[1].screenContext!;
+
+  it('exports all numbered areas and keeps a single area concise, with or without OCR', () => {
+    const selectionRects = [screen.selectionRect, { x: 710, y: 390, width: 45, height: 12 }];
+    const highlightNormalizedRects = [screen.highlightNormalizedRect, { x: 0.23, y: 0.22, width: 0.09, height: 0.04 }];
+    const multi = {
+      ...comments[1],
+      screenContext: { ...screen, selectionRects, highlightNormalizedRects, ocr: null }
+    };
+    const { reviewMd, reviewJson } = buildExportBundle(session, [multi]);
+    for (const md of [reviewMd, generateSingleCommentMarkdown(session, multi)]) {
+      expect(md).toContain('#1 (680, 410, 320x110) · #2 (710, 390, 45x12)');
+      expect(md).not.toContain('OCR');
+    }
+    expect(JSON.parse(reviewJson).comments[0].screenContext).toMatchObject({
+      selectionRect: screen.selectionRect, highlightNormalizedRect: screen.highlightNormalizedRect,
+      selectionRects, highlightNormalizedRects
+    });
+    for (const md of [buildExportBundle(session, [comments[1]]).reviewMd, generateSingleCommentMarkdown(session, comments[1])]) {
+      expect(md).toContain('(680, 410, 320x110)');
+      expect(md).not.toContain('#1 (680');
+      expect(md).toContain(screen.ocr!.text);
+    }
+  });
+
+  it('uses only included captures for the header and strips credentials, queries and fragments in both languages', () => {
+    const web = {
+      ...comments[1],
+      screenContext: {
+        ...screen,
+        pageUrl: 'http://tester:secret@localhost:5173/cart?token=secret#secret',
+        windowTitleHint: 'Acme Cart — http://localhost:5173/cart?token=secret',
+        windowBounds: { x: 0, y: 0, width: 390, height: 844 },
+        layoutHint: '390x844 · Mobile',
+        ocr: { text: '', engine: 'none' as const, confidence: null }
+      }
+    };
+    const other = { ...comments[1], number: 1, id: 'other', screenContext: { ...screen, pageUrl: 'https://acme.test/other' } };
+    for (const language of ['en', 'ko'] as const) {
+      const bundle = buildExportBundle(screenSession, [other, web], { language, selectedCommentIds: [web.id] });
+      const copy = generateSingleCommentMarkdown(screenSession, web, true, null, language);
+      for (const output of [...bundle.reviewMd.split('---'), bundle.reviewJson, copy]) {
+        expect(output).toContain('http://localhost:5173/cart');
+        expect(output).toContain('Acme Cart');
+        expect(output).toContain('390x844 · Mobile');
+        expect(output).not.toMatch(/untitled\.html|secret|tester|token|other|SHA-256|OCR/);
+      }
+      expect(JSON.parse(bundle.reviewJson).document.relativePath).toBeNull();
+    }
+    expect(web.screenContext.pageUrl).toContain('secret');
+  });
+
+  it('keeps linked document identity, per-capture paths and valid JSON without absolute prefixes', () => {
+    const local = {
+      ...comments[1],
+      screenContext: {
+        ...screen,
+        pageUrl: 'file:///Users/alice/projects/hrb/fixtures/acme%20cart.html?token=secret',
+        windowTitleHint: 'Editor — /private/tmp/acme-web/acme cart.html',
+        ocr: { ...screen.ocr!, text: 'file:///tmp/acme-web/test%22file.html' }
+      }
+    };
+    const bundle = buildExportBundle(session, [local]);
+    expect(bundle.reviewMd).toContain(session.relativePath);
+    expect(bundle.reviewMd).toContain(session.contentHash!.slice(0, 12));
+    const copy = generateSingleCommentMarkdown(session, local, true, '/Users/alice/exports/comment.png');
+    expect(copy).toContain('comment.png');
+    for (const output of [bundle.reviewMd, bundle.reviewJson, copy]) {
+      expect(output).toContain('fixtures/acme cart.html');
+      expect(output).not.toMatch(/file:\/\/|\/Users|\/private|\/tmp|secret/);
+    }
+    expect(JSON.parse(bundle.reviewJson).comments[0].screenContext.ocr.text).toBe('test"file.html');
+  });
+
+  it('falls back to non-browser window context when no page URL is available', () => {
+    const editor = {
+      ...comments[1],
+      screenContext: { ...screen, windowTitleHint: 'Acme Editor', layoutHint: '1440x900 · Desktop' }
+    };
+    const bundle = buildExportBundle(screenSession, [editor]);
+    for (const md of bundle.reviewMd.split('---')) {
+      expect(md).toContain('Acme Editor');
+      expect(md).toContain('1440x900 · Desktop');
+      expect(md).not.toContain('untitled.html');
+    }
+  });
 });

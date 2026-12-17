@@ -174,13 +174,47 @@ function eventToAccelerator(e: React.KeyboardEvent): string | null {
   return [...modifiers, keyName].join('+');
 }
 
+function getComposerPosition(areas: Rect[]) {
+  const last = areas[areas.length - 1];
+  const gap = 12;
+  const width = 348 + gap;
+  const right = last.x + last.width + gap;
+  const preferred = {
+    x: right + width <= window.innerWidth ? right : Math.max(16, last.x - width),
+    y: Math.min(Math.max(112, last.y), window.innerHeight - 260)
+  };
+  if (areas.length === 1) return preferred;
+
+  // Leave room for the attachment strip and for the controls above each box.
+  const height = 280;
+  const controls = 28;
+  const maxX = window.innerWidth - width;
+  const maxY = window.innerHeight - height;
+  const positions = [
+    { x: preferred.x, y: Math.min(preferred.y, maxY) },
+    { x: Math.min(last.x, maxX), y: last.y + last.height + gap },
+    { x: Math.min(last.x, maxX), y: last.y - height - controls },
+    { x: maxX, y: maxY }, { x: gap, y: maxY },
+    { x: maxX, y: 56 }, { x: gap, y: 56 }
+  ];
+  return positions.find(({ x, y }) =>
+    y >= 56 && y <= maxY && areas.every((r) =>
+      x + width <= r.x || x >= r.x + r.width + gap || y + height + controls <= r.y || y >= r.y + r.height + gap
+    )
+  ) ?? positions[0];
+}
+
 function OverlayView() {
   const [snapshot, setSnapshot] = useState<SnapshotPayload | null>(null);
   const [lang, setLang] = useState<AppLanguage>('en');
   const [submitKey, setSubmitKey] = useState<SubmitKeyMode>('enter');
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
-  const [selection, setSelection] = useState<Rect | null>(null);
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [selections, setSelections] = useState<Rect[]>([]);
+  const [draft, setDraft] = useState<Rect | null>(null);
+  const [addingArea, setAddingArea] = useState(false);
+  const addingToSelection = addingArea || (selections.length > 0 && !!draft);
+  const composerOpen = selections.length > 0 && !addingToSelection;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [composerPos, setComposerPos] = useState<{ x: number; y: number }>({ x: 80, y: 120 });
   const [popoverDragging, setPopoverDragging] = useState(false);
   const popoverDragOffset = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
@@ -209,9 +243,12 @@ function OverlayView() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (composerOpen) {
-          setComposerOpen(false);
-          setSelection(null);
+        setDragStart(null);
+        setDraft(null);
+        if (addingToSelection) {
+          setAddingArea(false);
+        } else if (composerOpen) {
+          setSelections([]);
           setRefImages([]);
         } else {
           void window.hrb.closeOverlay();
@@ -220,7 +257,7 @@ function OverlayView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composerOpen]);
+  }, [composerOpen, addingToSelection]);
 
   useEffect(() => {
     if (!popoverDragging) return;
@@ -239,10 +276,11 @@ function OverlayView() {
   }, [popoverDragging]);
 
   const handleSave = async (continueAnnotating: boolean) => {
-    if (!selection || !body.trim() || saving) return;
+    if (!selections.length || !body.trim() || saving) return;
     setSaving(true);
     await window.hrb.saveScreenComment({
-      selectionRect: selection,
+      selectionRect: selections[0],
+      selectionRects: selections.length > 1 ? selections : undefined,
       body: body.trim(),
       tag,
       continueAnnotating,
@@ -251,55 +289,56 @@ function OverlayView() {
     setSaving(false);
     setBody('');
     setRefImages([]);
-    setSelection(null);
-    setComposerOpen(false);
+    setSelections([]);
   };
 
   return (
     <div
       className="overlay-root"
       onMouseDown={(e) => {
-        if (composerOpen || e.button !== 0) return;
+        if (saving || e.button !== 0) return;
+        e.preventDefault();
         setDragStart({ x: e.clientX, y: e.clientY });
-        setSelection({ x: e.clientX, y: e.clientY, width: 0, height: 0 });
       }}
       onMouseMove={(e) => {
-        if (!dragStart || composerOpen) return;
+        if (!dragStart) return;
         const x = Math.min(dragStart.x, e.clientX);
         const y = Math.min(dragStart.y, e.clientY);
         const width = Math.abs(e.clientX - dragStart.x);
         const height = Math.abs(e.clientY - dragStart.y);
-        setSelection({ x, y, width, height });
+        if (composerOpen && Math.hypot(width, height) <= 6) return;
+        setDraft({ x, y, width, height });
       }}
       onMouseUp={(e) => {
-        if (!dragStart || composerOpen) return;
-        const dx = Math.abs(e.clientX - dragStart.x);
-        const dy = Math.abs(e.clientY - dragStart.y);
-        const finalRect: Rect =
-          Math.hypot(dx, dy) > 6
-            ? {
-                x: Math.min(dragStart.x, e.clientX),
-                y: Math.min(dragStart.y, e.clientY),
-                width: Math.max(16, dx),
-                height: Math.max(16, dy)
-              }
-            : { x: Math.max(0, e.clientX - 60), y: Math.max(0, e.clientY - 30), width: 120, height: 60 };
+        if (!dragStart) return;
         setDragStart(null);
-        setSelection(finalRect);
-        const preferredX =
-          finalRect.x + finalRect.width + 368 < window.innerWidth
-            ? finalRect.x + finalRect.width + 12
-            : Math.max(16, finalRect.x - 360);
-        const preferredY = Math.min(Math.max(112, finalRect.y), window.innerHeight - 260);
-        setComposerPos({ x: preferredX, y: preferredY });
-        setComposerOpen(true);
+        setDraft(null);
+        const endX = Math.max(0, Math.min(e.clientX, window.innerWidth));
+        const endY = Math.max(0, Math.min(e.clientY, window.innerHeight));
+        const dx = Math.abs(endX - dragStart.x);
+        const dy = Math.abs(endY - dragStart.y);
+        const clicked = Math.hypot(dx, dy) <= 6;
+        // An ordinary click outside the composer must not add an accidental box.
+        if (clicked && selections.length && !addingArea) return;
+        const width = Math.min(window.innerWidth, clicked ? 120 : Math.max(16, dx));
+        const height = Math.min(window.innerHeight, clicked ? 60 : Math.max(16, dy));
+        const finalRect = {
+          x: Math.min(window.innerWidth - width, clicked ? Math.max(0, endX - 60) : Math.min(dragStart.x, endX)),
+          y: Math.min(window.innerHeight - height, clicked ? Math.max(0, endY - 30) : Math.min(dragStart.y, endY)),
+          width,
+          height
+        };
+        const next = [...selections, finalRect];
+        setSelections(next);
+        setAddingArea(false);
+        setComposerPos(getComposerPosition(next));
       }}
     >
       {snapshot?.dataUrl && <img className="overlay-bg" src={snapshot.dataUrl} alt={t.overlay.snapshotAlt} draggable={false} />}
 
-      <div className="overlay-capsule glass-surface">
+      <div className="overlay-capsule glass-surface" hidden={!!snapshot?.dataUrl && composerOpen && selections.length > 1}>
         <span className="badge badge-coral">{t.overlay.modeBadge}</span>
-        <span>{t.overlay.guide}</span>
+        <span>{addingToSelection ? t.overlay.addAreaGuide : t.overlay.guide}</span>
         {snapshot && !snapshot.dataUrl && (
           <button
             type="button"
@@ -313,18 +352,40 @@ function OverlayView() {
         )}
       </div>
 
-      {selection && (
+      {[...selections, ...(draft ? [draft] : [])].map((selection, index) => (
         <div
+          key={index}
           className="selection-rect"
           style={{ left: selection.x, top: selection.y, width: selection.width, height: selection.height }}
         >
-          <span className="selection-size">
-            {Math.round(selection.width)} x {Math.round(selection.height)}
-          </span>
+          {selections.length > 1 && selection !== draft ? (
+            <div
+              className="selection-controls"
+              style={{ top: selection.y >= 28 ? -28 : 2, left: Math.min(-2, window.innerWidth - selection.x - 60) }}
+            >
+              <span>{index + 1}</span>
+              <button
+                type="button"
+                aria-label={t.overlay.removeArea(index + 1)}
+                title={t.overlay.removeArea(index + 1)}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={() => {
+                  setSelections((prev) => prev.filter((_, i) => i !== index));
+                  textareaRef.current?.focus();
+                }}
+              >
+                <X size={13} strokeWidth={2.5} />
+              </button>
+            </div>
+          ) : (
+            <span className="selection-size">
+              {Math.round(selection.width)} x {Math.round(selection.height)}
+            </span>
+          )}
         </div>
-      )}
+      ))}
 
-      {composerOpen && selection && (
+      {composerOpen && (
         <div
           className="composer-card glass-surface"
           style={{ left: composerPos.x, top: composerPos.y }}
@@ -342,13 +403,22 @@ function OverlayView() {
           >
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <GripHorizontal size={14} style={{ color: 'var(--hud-text-3)' }} />
-              <span className="badge badge-coral">{t.overlay.areaCommentBadge}</span>
+              <span className="badge badge-coral" title={t.overlay.ocrHint}>{t.overlay.areaCommentBadge}</span>
             </div>
-            <span style={{ fontSize: 11, color: 'var(--hud-text-3)' }}>{t.overlay.ocrHint}</span>
+            <button
+              type="button"
+              className="btn add-area"
+              disabled={saving}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => setAddingArea(true)}
+            >
+              {t.overlay.addArea}
+            </button>
           </div>
 
           <textarea
             autoFocus
+            ref={textareaRef}
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder={t.overlay.placeholder}
@@ -437,8 +507,7 @@ function OverlayView() {
               type="button"
               className="btn"
               onClick={() => {
-                setComposerOpen(false);
-                setSelection(null);
+                setSelections([]);
                 setRefImages([]);
               }}
             >
@@ -459,6 +528,33 @@ function OverlayView() {
   );
 }
 
+function CropImage({ src, comment, copy }: { src: string; comment: CommentRecord; copy: RendererCopy }) {
+  // The first reference can be promoted to primary if no screenshot was available.
+  const isReference = comment.capture?.contextPngPath.startsWith(`${comment.id}-ref-`);
+  const context = isReference ? null : comment.screenContext;
+  const highlights = context?.highlightNormalizedRects?.length
+    ? context.highlightNormalizedRects
+    : context?.highlightNormalizedRect ? [context.highlightNormalizedRect] : [];
+
+  return (
+    <div className="crop-image">
+      <img src={src} alt={`#${comment.number} ${isReference ? copy.overlay.referenceAlt : copy.overlay.snapshotAlt}`} />
+      {highlights.map((rect, index) => (
+        <div
+          key={index}
+          className="crop-highlight-box"
+          style={{
+            left: `${rect.x * 100}%`,
+            top: `${rect.y * 100}%`,
+            width: `${rect.width * 100}%`,
+            height: `${rect.height * 100}%`
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 function CommentCropThumbnail({
   comment,
   copy,
@@ -466,7 +562,7 @@ function CommentCropThumbnail({
 }: {
   comment: CommentRecord;
   copy: RendererCopy;
-  onOpenLightbox: (dataUrl: string, comment: CommentRecord) => void;
+  onOpenLightbox: (dataUrl: string, isCapture: boolean) => void;
 }) {
   const [preview, setPreview] = useState<CapturePreviewResult | null>(null);
   const hasAnyImage = Boolean(comment.capture || (comment.attachments && comment.attachments.length > 0));
@@ -485,28 +581,16 @@ function CommentCropThumbnail({
   if (!hasAnyImage || comment.status === 'resolved' || !preview) return null;
   const primary = preview.primaryDataUrl;
   const extras = preview.attachmentDataUrls;
-  const hl = comment.screenContext?.highlightNormalizedRect;
 
   return (
     <>
       {primary && (
         <div
           className="crop-preview-wrap"
-          onClick={() => onOpenLightbox(primary, comment)}
+          onClick={() => onOpenLightbox(primary, true)}
           title={copy.hub.zoomCropHint}
         >
-          <img src={primary} alt={`#${comment.number} capture`} />
-          {hl && (
-            <div
-              className="crop-highlight-box"
-              style={{
-                left: `${Math.max(0, Math.min(1, hl.x)) * 100}%`,
-                top: `${Math.max(0, Math.min(1, hl.y)) * 100}%`,
-                width: `${Math.max(0.02, Math.min(1, hl.width)) * 100}%`,
-                height: `${Math.max(0.02, Math.min(1, hl.height)) * 100}%`
-              }}
-            />
-          )}
+          <CropImage src={primary} comment={comment} copy={copy} />
           <span className="crop-zoom-hint">{copy.hub.zoomCropHint}</span>
         </div>
       )}
@@ -517,7 +601,7 @@ function CommentCropThumbnail({
               key={i}
               className="attach-thumb"
               style={{ cursor: 'zoom-in' }}
-              onClick={() => onOpenLightbox(src, comment)}
+              onClick={() => onOpenLightbox(src, false)}
             >
               <img src={src} alt={`Reference ${i + 1}`} />
             </div>
@@ -532,7 +616,10 @@ function FloatingHub() {
   const [state, setState] = useState<DesktopState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'open' | 'sent' | 'resolved'>('all');
-  const [exportPreview, setExportPreview] = useState<ExportBundle | null>(null);
+  const [preview, setPreview] = useState<{ excludeAbsolutePaths: boolean; bundle?: ExportBundle } | null>(null);
+  const previewOpen = preview !== null;
+  const exportPreview = preview?.bundle;
+  const excludeAbs = preview?.excludeAbsolutePaths ?? true;
   const [exportTab, setExportTab] = useState<'orca' | 'claude' | 'bundle'>('orca');
   const [orcaAgents, setOrcaAgents] = useState<Array<{ orcaSessionId: string; kind: 'chat' | 'terminal'; terminalHandle?: string | null; agent: string; state: string; repo: string; workspace: string; title: string }>>([]);
   const [orcaAvailable, setOrcaAvailable] = useState<boolean | null>(null);
@@ -543,7 +630,6 @@ function FloatingHub() {
   const [claudeSessionId, setClaudeSessionId] = useState('');
   const [customNote, setCustomNote] = useState('');
   const [sending, setSending] = useState(false);
-  const [excludeAbs, setExcludeAbs] = useState(true);
   const [postSendAction, setPostSendAction] = useState<PostSendAction>('verify');
 
   // Capture-free inline note composer state
@@ -561,7 +647,7 @@ function FloatingHub() {
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Lightbox crop comparison & hub drag state
-  const [lightbox, setLightbox] = useState<{ dataUrl: string; comment: CommentRecord } | null>(null);
+  const [lightbox, setLightbox] = useState<{ dataUrl: string; comment: CommentRecord; isCapture: boolean } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [hubDragging, setHubDragging] = useState(false);
 
@@ -689,7 +775,6 @@ function FloatingHub() {
   const reload = async () => {
     const next = await window.hrb.getState();
     setState(next);
-    setExcludeAbs(next.settings.excludeAbsolutePaths);
     setPostSendAction(next.settings.postSendAction ?? 'verify');
     document.documentElement.lang = next.settings.language ?? 'en';
     document.documentElement.setAttribute('data-hud-theme', next.settings.theme);
@@ -701,12 +786,15 @@ function FloatingHub() {
     return window.hrb.onStateUpdated(() => void reload());
   }, []);
 
+  // Refresh in-flight previews when background OCR arrives, preserving the current privacy choice.
   useEffect(() => {
-    if (!exportPreview) return;
+    if (!previewOpen) return;
+    let active = true;
     void window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs, customNote }).then((next) => {
-      if (next) setExportPreview(next);
+      if (active) setPreview(next ? { excludeAbsolutePaths: excludeAbs, bundle: next } : null);
     });
-  }, [lang, customNote]);
+    return () => { active = false; };
+  }, [previewOpen, state?.comments, lang, customNote, excludeAbs]);
 
   const flash = (msg: string) => {
     setNotice(msg);
@@ -971,12 +1059,7 @@ function FloatingHub() {
                   <input
                     type="checkbox"
                     checked={excludeAbs}
-                    onChange={async (e) => {
-                      const checked = e.target.checked;
-                      setExcludeAbs(checked);
-                      const next = await window.hrb.previewExport({ excludeAbsolutePaths: checked, customNote });
-                      setExportPreview(next);
-                    }}
+                    onChange={(e) => setPreview({ excludeAbsolutePaths: e.target.checked, bundle: exportPreview })}
                   />
                   {t.hub.excludeAbsPaths}
                 </label>
@@ -1202,7 +1285,7 @@ function FloatingHub() {
               />
 
               <div className="send-panel-footer">
-                <button type="button" className="btn" onClick={() => setExportPreview(null)}>
+                <button type="button" className="btn" onClick={() => setPreview(null)}>
                   {t.hub.back}
                 </button>
 
@@ -1231,7 +1314,7 @@ function FloatingHub() {
                       flash(res.message);
                       if (res.ok) {
                         setCustomNote('');
-                        setExportPreview(null);
+                        setPreview(null);
                       }
                     }}
                   >
@@ -1260,7 +1343,7 @@ function FloatingHub() {
                       flash(res.message);
                       if (res.ok) {
                         setCustomNote('');
-                        setExportPreview(null);
+                        setPreview(null);
                       }
                     }}
                   >
@@ -1280,7 +1363,7 @@ function FloatingHub() {
                         });
                         flash(t.hub.copyAllFlash);
                         setCustomNote('');
-                        setExportPreview(null);
+                        setPreview(null);
                       }}
                     >
                       <Copy size={12} />
@@ -1299,7 +1382,7 @@ function FloatingHub() {
                           await window.hrb.copyText(res.outputDir);
                           flash(t.hub.saveFolderFlash);
                           setCustomNote('');
-                          setExportPreview(null);
+                          setPreview(null);
                         }
                       }}
                     >
@@ -1316,7 +1399,7 @@ function FloatingHub() {
                         if (res) {
                           flash(t.hub.zipFlash);
                           setCustomNote('');
-                          setExportPreview(null);
+                          setPreview(null);
                         }
                       }}
                     >
@@ -1622,7 +1705,7 @@ function FloatingHub() {
                             <CommentCropThumbnail
                               comment={c}
                               copy={t}
-                              onOpenLightbox={(dataUrl, targetComment) => setLightbox({ dataUrl, comment: targetComment })}
+                              onOpenLightbox={(dataUrl, isCapture) => setLightbox({ dataUrl, comment: c, isCapture })}
                             />
 
                             {c.screenContext?.ocr?.text && (
@@ -1711,12 +1794,8 @@ function FloatingHub() {
                     className="btn btn-coral btn-inline-icon"
                     style={{ flex: 1, borderRadius: 11, justifyContent: 'center', padding: '9px 12px', fontSize: 12.5 }}
                     title={t.hub.deliverTooltip}
-                    onClick={async () => {
-                      const preview = await window.hrb.previewExport({
-                        excludeAbsolutePaths: excludeAbs,
-                        customNote: customNote.trim() || undefined
-                      });
-                      setExportPreview(preview);
+                    onClick={() => {
+                      setPreview({ excludeAbsolutePaths: state?.settings.excludeAbsolutePaths ?? true });
                       setExportTab('orca');
                       void loadOrcaAgents();
                     }}
@@ -1750,7 +1829,11 @@ function FloatingHub() {
                 </button>
               </div>
               <div className="lightbox-stage" onClick={(e) => e.stopPropagation()}>
-                <img src={lightbox.dataUrl} alt={`#${lightbox.comment.number} full crop`} />
+                {lightbox.isCapture ? (
+                  <CropImage src={lightbox.dataUrl} comment={lightbox.comment} copy={t} />
+                ) : (
+                  <img src={lightbox.dataUrl} alt={`#${lightbox.comment.number} ${t.overlay.referenceAlt}`} />
+                )}
               </div>
               <div
                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}

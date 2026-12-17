@@ -1,8 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildAgentHandoffPrompt,
   buildMcpConfigSnippet,
@@ -12,10 +12,16 @@ import {
   parseOrcaAgentListJson,
   sendBundleToOrca
 } from '../src/main/agent-bridge.js';
-import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from '../src/main/exporter.js';
+import { clipboardPath, exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from '../src/main/exporter.js';
 import { decodeNativeMessages, encodeNativeMessage, generateNativeManifest } from '../src/main/native-bridge.js';
+import { parseCapturedPage } from '../src/main/capture-context.js';
+import * as ocr from '../src/main/ocr.js';
+import { rendererSnapshot, type ActiveSnapshot } from '../src/main/overlay.js';
+import { saveScreenComment } from '../src/main/screen-comment.js';
 import { hashFileSha256, ReviewStore } from '../src/main/store.js';
 import { compareSemver, isAllowedReleaseUrl, pickInstallerDownloadUrl } from '../src/main/updater.js';
+
+vi.mock('electron', () => ({}));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_REPORT = path.resolve(__dirname, '../../../fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
@@ -34,6 +40,7 @@ function makeTempDir(prefix: string): string {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   while (tempDirs.length > 0) {
     const d = tempDirs.pop()!;
     rmSync(d, { recursive: true, force: true });
@@ -323,6 +330,13 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
 });
 
 describe('Single-item image copy, configured exportRootDir, and safe auto-cleanup', () => {
+  it('keeps image and bundle locations usable without copying absolute home prefixes', () => {
+    const local = path.join(os.homedir(), 'acme-web', 'review-item', 'comment.png');
+    expect(clipboardPath(local, true)).toBe('~/acme-web/review-item/comment.png');
+    expect(clipboardPath(local, false)).toBe(local);
+    expect(clipboardPath(path.resolve(os.homedir(), '..', 'acme-other', 'item.png'), true)).toBe('item.png');
+  });
+
   it('creates timestamped review-item folder inside exportRootDir with PNG path and safely auto-cleans only managed dirs when resolved', () => {
     const dataDir = makeTempDir('hrb-store-');
     const customExportRoot = makeTempDir('hrb-custom-exports-');
@@ -419,5 +433,136 @@ describe('Update checker (semver comparison, allowlisted GitHub URLs, OS install
         fallback
       )
     ).toBe(fallback);
+  });
+});
+
+describe('screen capture save and enrichment', () => {
+  const selectionRect = { x: 100, y: 120, width: 60, height: 24 };
+  const input = { selectionRect, tag: 'layout' as const, body: 'Align labels', continueAnnotating: false };
+  const actions = () => ({
+    saveAttachments: () => [],
+    watchSessionFile: vi.fn(),
+    closeOverlay: vi.fn(),
+    notifyHubUpdated: vi.fn()
+  });
+  const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  function snapshot(url?: string): ActiveSnapshot {
+    return {
+      displayId: 1, displayBounds: { x: 0, y: 0, width: 1440, height: 900 }, scaleFactor: 2,
+      imageWidth: 2880, imageHeight: 1800, dataUrl: 'data:image/png;base64,synthetic',
+      thumbnail: {
+        getSize: () => ({ width: 2880, height: 1800 }),
+        crop: (size: Electron.Rectangle) => ({ getSize: () => size, toPNG: () => TINY_PNG })
+      } as unknown as Electron.NativeImage,
+      page: parseCapturedPage(JSON.stringify({ url, title: 'Acme checkout' }))
+    };
+  }
+
+  it('auto-links a decoded HTML path with its hash, keeping each later page and the original link distinct', () => {
+    const store = new ReviewStore(makeTempDir('hrb-capture-'));
+    store.updateSettings({ ocrEnabled: false });
+    const callbacks = actions();
+    const source = snapshot(pathToFileURL(FIXTURE_REPORT).href + '?secret=yes#section');
+    const payload = rendererSnapshot(source);
+    expect(payload).not.toHaveProperty('thumbnail');
+    expect(payload).not.toHaveProperty('page');
+    expect(payload.dataUrl).toBe(source.dataUrl);
+    const first = saveScreenComment(store, source, input, callbacks);
+    const session = store.getActiveSession()!;
+    expect(session.canonicalPath).toBe(FIXTURE_REPORT);
+    expect(session.relativePath).toBe('fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
+    expect(first.screenContext?.relativePathHint).toBe(session.relativePath);
+    expect(first.documentHashAtCreation).toBe(hashFileSha256(FIXTURE_REPORT));
+    expect(first.documentHashAtCreation).toMatch(/^[a-f0-9]{64}$/);
+    expect(callbacks.watchSessionFile).toHaveBeenCalledWith(FIXTURE_REPORT);
+    const other = path.join(makeTempDir('acme-web-'), 'second page.htm');
+    writeFileSync(other, '<title>Acme</title>');
+    const second = saveScreenComment(store, snapshot(pathToFileURL(other).href), input, callbacks);
+    expect(second.screenContext?.relativePathHint).toBe('second page.htm');
+    expect(store.getActiveSession()?.canonicalPath).toBe(FIXTURE_REPORT);
+    expect(callbacks.watchSessionFile).toHaveBeenCalledTimes(1);
+    const bundle = exportBundleToFolder(store, session.id);
+    for (const file of [bundle.reviewMdPath, bundle.reviewJsonPath]) {
+      const content = readFileSync(file, 'utf8');
+      expect(content).toContain(session.relativePath);
+      expect(content).toContain('second page.htm');
+      expect(content).not.toContain(path.dirname(other));
+      expect(content).not.toContain(session.projectRootPath);
+      expect(content).not.toMatch(/file:\/\/|secret|untitled\.html/);
+    }
+  });
+
+  it('ignores inaccessible, remote or non-HTML files and preserves explicit links', () => {
+    const store = new ReviewStore(makeTempDir('hrb-capture-'));
+    const linked = path.join(makeTempDir('acme-web-'), 'index.html');
+    writeFileSync(linked, '<title>Acme</title>');
+    store.createOrGetLocalFileSession(linked);
+    for (const url of ['file:///missing/acme.html', 'file://remote/acme.html', 'file:///bad%00file.htm', pathToFileURL(store.getDbFilePath()).href]) {
+      expect(snapshot(url).page.localFilePath).toBeUndefined();
+    }
+    const source = snapshot(pathToFileURL(FIXTURE_REPORT).href);
+    const comment = saveScreenComment(store, { ...source, thumbnail: null }, input, actions());
+    expect(comment.screenContext?.relativePathHint).toContain('fixtures/');
+    expect(store.getActiveSession()?.canonicalPath).toBe(linked);
+    expect(comment.capture).toBeNull();
+  });
+
+  it('saves and closes before OCR starts, then enriches only the original capture without losing edits', async () => {
+    const store = new ReviewStore(makeTempDir('hrb-capture-'));
+    const callbacks = actions();
+    let finish!: (result: ocr.LocalOcrResult) => void;
+    const recognize = vi.spyOn(ocr, 'runLocalOcr').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const source = snapshot('http://user:secret@localhost:5173/cart?key=secret#details');
+    source.page.bounds = { x: 30, y: 10, width: 768, height: 1024 };
+    const record = saveScreenComment(store, source, {
+      ...input, selectionRects: [selectionRect, { ...selectionRect, x: 780 }]
+    }, callbacks);
+    expect(callbacks.closeOverlay).toHaveBeenCalledOnce();
+    expect(recognize).not.toHaveBeenCalled();
+    const saved = new ReviewStore(path.dirname(store.getDbFilePath())).getComments(record.sessionId)[0];
+    expect(saved.screenContext).toMatchObject({
+      selectionRect, pageUrl: 'http://localhost:5173/cart', layoutHint: '768x1024 · Tablet', ocr: null
+    });
+    expect(saved.screenContext?.highlightNormalizedRects).toHaveLength(2);
+    expect(saved.screenContext?.contextCropRect).toEqual({ x: 0, y: 0, width: 1020, height: 324 });
+    const pending = exportSingleCommentForCopy(store, record.sessionId, saved);
+    expect(pending.markdown).toContain('#2 (780, 120, 60x24)');
+    expect(pending.markdown).not.toMatch(/secret|untitled\.html|OCR/);
+    expect(readFileSync(store.getDbFilePath(), 'utf8')).not.toContain('secret');
+    await nextTurn();
+    expect(recognize).toHaveBeenCalledWith(store.resolveCapturePath(record.sessionId, record.capture!.contextPngPath));
+    store.updateComment(record.id, { body: 'Edited' });
+    store.createScreenSession('Next');
+    const external = new ReviewStore(path.dirname(store.getDbFilePath()));
+    external.updateCommentStatus(record.id, 'resolved');
+    finish({ text: 'Acme total', engine: 'macos-vision', confidence: 0.9 });
+    await nextTurn();
+    const ready = new ReviewStore(path.dirname(store.getDbFilePath())).getComments(record.sessionId)[0];
+    expect(ready).toMatchObject({ body: 'Edited', status: 'resolved', screenContext: { ocr: { text: 'Acme total' } } });
+    expect(exportSingleCommentForCopy(store, record.sessionId, ready).markdown).toContain('Acme total');
+    expect(callbacks.notifyHubUpdated).toHaveBeenCalledOnce();
+  });
+
+  it('keeps drawing on continue, ignores stale OCR and skips OCR when disabled', async () => {
+    const store = new ReviewStore(makeTempDir('hrb-capture-'));
+    const callbacks = actions();
+    const recognize = vi.spyOn(ocr, 'runLocalOcr').mockResolvedValue({ text: 'Stale', engine: 'macos-vision', confidence: 1 });
+    const source = snapshot();
+    const keepDrawing = { ...input, continueAnnotating: true };
+    const removed = saveScreenComment(store, source, keepDrawing, callbacks);
+    const replaced = saveScreenComment(store, source, keepDrawing, callbacks);
+    store.deleteComment(removed.id);
+    store.updateComment(replaced.id, { capture: null });
+    store.updateSettings({ ocrEnabled: false });
+    const last = saveScreenComment(store, source, keepDrawing, callbacks);
+    await nextTurn();
+    expect(recognize).toHaveBeenCalledTimes(2);
+    expect(callbacks.closeOverlay).not.toHaveBeenCalled();
+    expect(callbacks.notifyHubUpdated).not.toHaveBeenCalled();
+    expect(last.screenContext?.selectionRects).toBeUndefined();
+    expect(last.screenContext?.layoutHint).toBe('1440x900 · Desktop');
+    const comments = store.getComments(last.sessionId);
+    expect(comments).toHaveLength(2);
+    expect(comments.every((item) => !item.screenContext?.ocr)).toBe(true);
   });
 });

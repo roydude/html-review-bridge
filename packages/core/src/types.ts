@@ -45,8 +45,13 @@ export interface ScreenOverlayContext {
   displayBounds: Rect;
   scaleFactor: number;
   selectionRect: Rect;
+  selectionRects?: Rect[];
   contextCropRect: Rect;
   highlightNormalizedRect: Rect;
+  highlightNormalizedRects?: Rect[];
+  pageUrl?: string | null;
+  relativePathHint?: string | null;
+  layoutHint?: string | null;
   ocr?: {
     text: string;
     engine: 'macos-vision' | 'windows-ocr' | 'local-wasm' | 'none';

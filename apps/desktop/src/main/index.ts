@@ -31,13 +31,13 @@ import {
   sendBundleToClaudeCode,
   sendBundleToOrca
 } from './agent-bridge.js';
-import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from './exporter.js';
+import { clipboardPath, exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from './exporter.js';
 import { NativeBridgeServer } from './native-bridge.js';
-import { runLocalOcr } from './ocr.js';
+import { saveScreenComment, type ScreenCommentInput } from './screen-comment.js';
 import {
   captureActiveDisplaySnapshot,
   createOverlayWindow,
-  cropSnapshotWithContext,
+  rendererSnapshot,
   getCurrentBuildFingerprint,
   getPreloadPath,
   getScreenPermissionStatus,
@@ -477,9 +477,11 @@ async function triggerAnnotationMode(): Promise<void> {
     broadcastStateUpdated();
   }
 
-  overlayWindow = createOverlayWindow(PRELOAD_PATH, RENDERER_URL, snapshot.displayBounds);
-  overlayWindow.on('closed', () => {
-    overlayWindow = null;
+  const win = createOverlayWindow(PRELOAD_PATH, RENDERER_URL, snapshot.displayBounds);
+  overlayWindow = win;
+  win.once('closed', () => {
+    if (overlayWindow === win) overlayWindow = null;
+    if (currentSnapshot === snapshot) currentSnapshot = null;
   });
 }
 
@@ -604,87 +606,26 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('hrb:get-snapshot', () => currentSnapshot);
+  ipcMain.handle('hrb:get-snapshot', () => currentSnapshot && rendererSnapshot(currentSnapshot));
 
-  ipcMain.handle('hrb:close-overlay', () => {
+  const closeOverlay = () => {
     overlayWindow?.close();
     overlayWindow = null;
+    currentSnapshot = null;
+  };
+  ipcMain.handle('hrb:close-overlay', closeOverlay);
+
+  ipcMain.handle('hrb:save-screen-comment', (_evt, payload: ScreenCommentInput) => {
+    if (!currentSnapshot) return { ok: false };
+    const comment = saveScreenComment(store, currentSnapshot, payload, {
+      saveAttachments: saveDataUrlsAsAttachments,
+      watchSessionFile,
+      closeOverlay,
+      notifyHubUpdated
+    });
+    showOrUpdateHub();
+    return { ok: true, comment };
   });
-
-  ipcMain.handle(
-    'hrb:save-screen-comment',
-    async (
-      _evt,
-      payload: {
-        selectionRect: Rect;
-        body: string;
-        tag: CommentTag;
-        continueAnnotating: boolean;
-        referenceImageDataUrls?: string[];
-      }
-    ) => {
-      if (!currentSnapshot) return { ok: false };
-      const session = store.getActiveSession() ?? store.createScreenSession();
-      const cropped = cropSnapshotWithContext(currentSnapshot, payload.selectionRect);
-
-      const commentId = `c_${Date.now()}`;
-      let capture: CaptureAsset | null = null;
-      let ocr: { text: string; engine: 'macos-vision' | 'windows-ocr' | 'none'; confidence: number | null } = {
-        text: '',
-        engine: 'none',
-        confidence: null
-      };
-
-      if (cropped.pngBuffer) {
-        const pngName = store.saveCapturePng(session.id, commentId, cropped.pngBuffer);
-        const pngFullPath = store.resolveCapturePath(session.id, pngName);
-        capture = {
-          contextPngPath: pngName,
-          width: cropped.width,
-          height: cropped.height
-        };
-        const settings = store.getSettings();
-        if (settings.ocrEnabled) {
-          ocr = await runLocalOcr(pngFullPath);
-        }
-      }
-
-      const attachments = saveDataUrlsAsAttachments(session.id, commentId, payload.referenceImageDataUrls);
-      if (!capture && attachments.length > 0) {
-        capture = attachments.shift() ?? null;
-      }
-
-      const record = store.addComment(session.id, {
-        id: commentId,
-        captureSource: 'screen_overlay',
-        targetType: 'area',
-        status: 'open',
-        tag: payload.tag,
-        body: payload.body,
-        documentHashAtCreation: session.contentHash,
-        screenContext: {
-          displayId: currentSnapshot.displayId,
-          displayBounds: currentSnapshot.displayBounds,
-          scaleFactor: currentSnapshot.scaleFactor,
-          selectionRect: payload.selectionRect,
-          contextCropRect: cropped.contextCropRect,
-          highlightNormalizedRect: cropped.highlightNormalizedRect,
-          windowTitleHint: currentSnapshot.windowTitleHint ?? null,
-          windowBounds: currentSnapshot.windowBounds ?? null,
-          ocr
-        },
-        capture,
-        attachments: attachments.length > 0 ? attachments : null
-      });
-
-      if (!payload.continueAnnotating) {
-        overlayWindow?.close();
-        overlayWindow = null;
-      }
-      showOrUpdateHub();
-      return { ok: true, comment: record };
-    }
-  );
 
   ipcMain.handle(
     'hrb:add-text-comment',
@@ -858,7 +799,8 @@ function registerIpcHandlers(): void {
       const exported = exportBundleToFolder(store, active.id, undefined, effectiveOptions, true);
       const bundle = buildExportBundle(active, store.getComments(active.id), effectiveOptions);
       const folderLabel = lang === 'ko' ? '첨부 캡처 묶음 폴더' : 'Attached Screenshot Bundle Folder';
-      const withBundleDir = `${bundle.reviewMd}\n---\n- **${folderLabel}:** \`${exported.outputDir}\`\n`;
+      const folder = clipboardPath(exported.outputDir, effectiveOptions.excludeAbsolutePaths ?? true);
+      const withBundleDir = `${bundle.reviewMd}\n---\n- **${folderLabel}:** \`${folder}\`\n`;
       clipboard.writeText(withBundleDir);
       applyPostSendAction(exported.includedCommentIds, action);
       notifyHubUpdated();

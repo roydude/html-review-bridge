@@ -8,6 +8,7 @@ import type {
   Rect,
   ReviewSession
 } from '@html-review-bridge/core';
+import type { ScreenCommentInput } from '../main/screen-comment.js';
 
 export type HubMode = 'floating' | 'docked-right';
 export type PostSendAction = 'verify' | 'resolve' | 'keep';
@@ -71,13 +72,7 @@ declare global {
       getState: () => Promise<DesktopState>;
       getSnapshot: () => Promise<SnapshotPayload | null>;
       closeOverlay: () => Promise<void>;
-      saveScreenComment: (payload: {
-        selectionRect: Rect;
-        body: string;
-        tag: CommentTag;
-        continueAnnotating: boolean;
-        referenceImageDataUrls?: string[];
-      }) => Promise<{ ok: boolean; comment?: CommentRecord }>;
+      saveScreenComment: (payload: ScreenCommentInput) => Promise<{ ok: boolean; comment?: CommentRecord }>;
       addTextComment: (payload: {
         body: string;
         tag: CommentTag;

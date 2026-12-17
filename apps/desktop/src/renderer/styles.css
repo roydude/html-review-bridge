@@ -117,7 +117,7 @@ html, body, #root {
   filter: brightness(0.92);
 }
 
-.overlay-capsule {
+.overlay-capsule:not([hidden]) {
   position: fixed;
   top: 56px;
   left: 50%;
@@ -152,6 +152,41 @@ html, body, #root {
   padding: 2px 7px;
   border-radius: 5px;
 }
+
+.selection-controls {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--coral-hover);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px white, 0 2px 6px rgba(15, 23, 42, 0.2);
+}
+
+.selection-controls span {
+  min-width: 22px;
+  padding-left: 3px;
+  text-align: center;
+}
+
+.selection-controls button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.selection-controls button:hover { background: rgba(0, 0, 0, 0.22); }
 
 @keyframes drawerPopIn {
   from {
@@ -233,6 +268,12 @@ html, body, #root {
 .composer-drag-handle.dragging {
   cursor: grabbing;
   background: var(--hud-chip-hover);
+}
+
+.add-area {
+  font-size: 11px;
+  padding: 3px 8px;
+  background: var(--hud-input-bg);
 }
 
 .composer-card textarea {
@@ -433,21 +474,29 @@ html, body, #root {
 
 .crop-preview-wrap {
   position: relative;
+  display: flex;
+  justify-content: center;
   margin: 0 0 8px;
   border-radius: 9px;
   overflow: hidden;
   border: 1px solid var(--hud-border);
   background: var(--hud-input-bg);
   cursor: zoom-in;
-  max-height: 124px;
 }
 
-.crop-preview-wrap img {
-  width: 100%;
-  max-height: 124px;
-  object-fit: cover;
+/* Anchor highlights to the fitted image, not the surrounding letterbox. */
+.crop-image {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.crop-image img {
+  max-width: 100%;
   display: block;
 }
+
+.crop-preview-wrap img { max-height: 124px; }
 
 .crop-highlight-box {
   position: absolute;
@@ -489,6 +538,7 @@ html, body, #root {
 
 .lightbox-stage {
   flex: 1;
+  container-type: size;
   min-height: 0;
   display: flex;
   align-items: center;
@@ -501,8 +551,7 @@ html, body, #root {
 
 .lightbox-stage img {
   max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
+  max-height: 100cqh;
   display: block;
 }
 
