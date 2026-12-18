@@ -10,10 +10,14 @@ export interface RendererCopy {
   };
   overlay: {
     snapshotAlt: string;
+    referenceAlt: string;
     modeBadge: string;
     guide: string;
     grantPermissionBtn: string;
     areaCommentBadge: string;
+    addArea: string;
+    addAreaGuide: string;
+    removeArea: (number: number) => string;
     dragToMoveTooltip: string;
     ocrHint: string;
     placeholder: string;
@@ -194,12 +198,16 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
     },
     overlay: {
       snapshotAlt: 'Screen snapshot',
+      referenceAlt: 'Reference image',
       modeBadge: 'Screen Capture',
       guide: 'Drag an area or click to leave a comment (Esc to cancel)',
       grantPermissionBtn: 'Allow Screen Recording',
       areaCommentBadge: 'Area Comment',
+      addArea: '+ Add Area',
+      addAreaGuide: 'Drag another area for this comment (Esc to go back)',
+      removeArea: (number) => `Remove area ${number}`,
       dragToMoveTooltip: 'Drag to move popover',
-      ocrHint: 'Local OCR runs on save',
+      ocrHint: 'Local OCR runs in the background after saving',
       placeholder: 'Describe what should change... (Paste ⌘V / Ctrl+V to attach an image)',
       attachImageTooltip: 'Attach reference photo',
       pasteHint: 'Paste or upload reference image',
@@ -376,12 +384,16 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
     },
     overlay: {
       snapshotAlt: '화면 스냅샷',
+      referenceAlt: '참고 이미지',
       modeBadge: '화면 캡처 모드',
       guide: '영역을 드래그하거나 클릭해 코멘트를 남기세요 (Esc 종료)',
       grantPermissionBtn: '화면 녹화 권한 허용',
       areaCommentBadge: '영역 코멘트',
+      addArea: '+ 영역 추가',
+      addAreaGuide: '이 코멘트에 추가할 영역을 드래그하세요 (Esc 돌아가기)',
+      removeArea: (number) => `${number}번 영역 삭제`,
       dragToMoveTooltip: '드래그해서 팝오버 이동',
-      ocrHint: '저장 시 로컬 OCR 자동 추출',
+      ocrHint: '저장 후 백그라운드에서 로컬 OCR 실행',
       placeholder: '수정할 내용을 입력해 주세요... (⌘V / Ctrl+V로 참고 사진 붙여넣기 가능)',
       attachImageTooltip: '참고 사진 첨부',
       pasteHint: '사진 붙여넣기 또는 업로드',

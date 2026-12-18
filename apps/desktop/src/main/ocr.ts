@@ -63,7 +63,11 @@ async function ensureMacOcrBinary(): Promise<string | null> {
  * Runs 100% offline OS-native OCR on a cropped PNG capture.
  * Never sends image data to any external server.
  */
-export async function runLocalOcr(pngFilePath: string, timeoutMs = 4000): Promise<LocalOcrResult> {
+export async function runLocalOcr(
+  pngFilePath: string,
+  // Vision's first recognition can take several seconds to initialize offline language models.
+  timeoutMs = process.platform === 'darwin' ? 30_000 : 4_000
+): Promise<LocalOcrResult> {
   if (process.platform === 'darwin') {
     try {
       const bin = await ensureMacOcrBinary();

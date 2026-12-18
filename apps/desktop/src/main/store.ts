@@ -9,6 +9,7 @@ import {
   type CommentRecord,
   type CommentStatus,
   type CommentTag,
+  type ScreenOverlayContext,
   type ReviewSession
 } from '@html-review-bridge/core';
 
@@ -365,6 +366,19 @@ export class ReviewStore {
     c.updatedAt = new Date().toISOString();
     this.flush();
     return c;
+  }
+
+  updateCommentOcr(
+    commentId: string, pngName: string, ocr: NonNullable<ScreenOverlayContext['ocr']>
+  ): CommentRecord | null {
+    // MCP may have edited the file while recognition was running, before our watcher fired.
+    if (!this.reloadFromDisk()) return null;
+    const comment = this.state.comments.find((item) => item.id === commentId);
+    if (!comment?.screenContext || comment.capture?.contextPngPath !== pngName) return null;
+    comment.screenContext.ocr = ocr;
+    comment.updatedAt = new Date().toISOString();
+    this.flush();
+    return comment;
   }
 
   updateCommentStatus(commentId: string, status: CommentStatus): CommentRecord | null {

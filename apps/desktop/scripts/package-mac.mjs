@@ -166,6 +166,7 @@ setPlist('CFBundleDisplayName', 'HTML Review Bridge');
 setPlist('CFBundleIdentifier', 'com.htmlreviewbridge.app');
 setPlist('CFBundleIconFile', 'icon.icns');
 setPlist('CFBundleShortVersionString', '1.1.3');
+setPlist('NSAppleEventsUsageDescription', 'HTML Review Bridge reads the active browser tab title and URL when you capture a review area.');
 setPlist('NSScreenCaptureUsageDescription', 'HTML Review Bridge needs Screen Recording permission to capture selected review areas and run offline local OCR.');
 
 // Rename helper app bundles, executables, and bundle identifiers to match HTML Review Bridge

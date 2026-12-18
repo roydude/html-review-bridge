@@ -1,17 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CommentStatus, CommentTag, ExportOptions, Rect } from '@html-review-bridge/core';
+import type { CommentStatus, CommentTag, ExportOptions } from '@html-review-bridge/core';
+import type { ScreenCommentInput } from '../main/screen-comment.js';
 
 contextBridge.exposeInMainWorld('hrb', {
   getState: () => ipcRenderer.invoke('hrb:get-state'),
   getSnapshot: () => ipcRenderer.invoke('hrb:get-snapshot'),
   closeOverlay: () => ipcRenderer.invoke('hrb:close-overlay'),
-  saveScreenComment: (payload: {
-    selectionRect: Rect;
-    body: string;
-    tag: CommentTag;
-    continueAnnotating: boolean;
-    referenceImageDataUrls?: string[];
-  }) => ipcRenderer.invoke('hrb:save-screen-comment', payload),
+  saveScreenComment: (payload: ScreenCommentInput) => ipcRenderer.invoke('hrb:save-screen-comment', payload),
   addTextComment: (payload: {
     body: string;
     tag: CommentTag;
