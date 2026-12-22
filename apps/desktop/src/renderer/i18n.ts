@@ -136,6 +136,12 @@ export interface RendererCopy {
     intro: string;
     languageTitle: string;
     languageDesc: string;
+    launchAtLoginTitle: string;
+    launchAtLoginDesc: string;
+    launchAtLoginBlockedHint: string;
+    launchAtLoginUnsupportedHint: string;
+    launchAtLoginOn: string;
+    launchAtLoginOff: string;
     submitKeyTitle: string;
     submitKeyDesc: string;
     submitKeyEnter: string;
@@ -324,6 +330,12 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       intro: 'No need to change your default browser or open a separate HTML viewer. Review pages in Chrome, Safari, or Edge and press your shortcut to leave comments.',
       languageTitle: 'Language',
       languageDesc: 'Applies to the app UI, menu bar, and exported Markdown.',
+      launchAtLoginTitle: 'Launch at Login',
+      launchAtLoginDesc: 'Starts automatically when you restart your computer and sign in.',
+      launchAtLoginBlockedHint: 'Turned off in your system startup settings. Click On to turn it back on.',
+      launchAtLoginUnsupportedHint: 'Available once the app is installed in your Applications folder.',
+      launchAtLoginOn: 'On',
+      launchAtLoginOff: 'Off',
       submitKeyTitle: 'Comment Submit Key',
       submitKeyDesc: 'Choose which key submits a comment (the other inserts a newline).',
       submitKeyEnter: 'Enter (Shift+Enter newline)',
@@ -510,6 +522,12 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       intro: 'HTML 기본 실행 앱을 바꿀 필요가 없습니다. 평소 쓰던 브라우저에서 문서를 보다가 단축키로 바로 코멘트를 남기세요.',
       languageTitle: '언어 / Language',
       languageDesc: '앱 화면, 상단 메뉴 바, 내보내기 Markdown 언어를 변경합니다.',
+      launchAtLoginTitle: '로그인 시 자동 실행',
+      launchAtLoginDesc: '컴퓨터를 다시 켜고 로그인하면 앱이 자동으로 실행됩니다.',
+      launchAtLoginBlockedHint: '시스템의 시작 프로그램 설정에서 꺼져 있습니다. 켜짐을 누르면 다시 켤 수 있습니다.',
+      launchAtLoginUnsupportedHint: '앱을 응용 프로그램 폴더에 설치하면 사용할 수 있습니다.',
+      launchAtLoginOn: '켜짐',
+      launchAtLoginOff: '꺼짐',
       submitKeyTitle: '코멘트 입력 키',
       submitKeyDesc: '코멘트 저장에 사용할 키를 선택하세요 (나머지 키는 줄바꿈).',
       submitKeyEnter: 'Enter (Shift+Enter 줄바꿈)',

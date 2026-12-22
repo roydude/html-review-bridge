@@ -23,6 +23,12 @@ export interface UpdateInfo {
   checkedAt: string;
 }
 
+export interface LaunchAtLoginState {
+  supported: boolean;
+  enabled: boolean;
+  blockedByOs: boolean;
+}
+
 export interface DesktopState {
   activeSession: ReviewSession | null;
   sessions: ReviewSession[];
@@ -141,6 +147,8 @@ declare global {
       }) => Promise<{ ok: boolean; message: string; bundleDir: string; isNewConversation?: boolean }>;
       getMcpConfig: () => Promise<{ scriptPath: string; configJson: string }>;
       copyText: (text: string) => Promise<boolean>;
+      getLaunchAtLogin: () => Promise<LaunchAtLoginState>;
+      setLaunchAtLogin: (enabled: boolean) => Promise<LaunchAtLoginState>;
       updateSettings: (patch: Record<string, unknown>) => Promise<{ settings: DesktopState['settings']; shortcutRegistered: boolean }>;
       openScreenPermissionSettings: () => Promise<boolean>;
       resetScreenPermission: (payload?: { fromOverlay?: boolean }) => Promise<{ ok: boolean; resetOk: boolean }>;
