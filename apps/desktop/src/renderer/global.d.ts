@@ -148,12 +148,14 @@ declare global {
       setHubExpanded: (expanded: boolean) => Promise<boolean>;
       setHubMode: (mode: HubMode, expanded?: boolean) => Promise<boolean>;
       setIgnoreMouseEvents: (ignore: boolean) => Promise<boolean>;
+      setDropZoneOpen: (open: boolean) => Promise<void>;
       dragHubStart: () => Promise<boolean>;
       dragHubMove: () => Promise<{ mode: HubMode }>;
       dragHubEnd: () => Promise<boolean>;
       minimizeHubToTray: () => Promise<boolean>;
       hideOnboarding: () => Promise<void>;
       onDrawerRequest: (cb: (view: 'list' | 'send' | 'close') => void) => () => void;
+      onDropLeft: (cb: () => void) => () => void;
       onStateUpdated: (cb: () => void) => () => void;
     };
   }

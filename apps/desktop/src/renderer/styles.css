@@ -294,6 +294,7 @@ html, body, #root {
 .hub-root {
   width: 100%;
   height: 100%;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -339,18 +340,22 @@ html, body, #root {
 }
 
 .dock-tab {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 8px 9px 7px;
+  position: relative;
+  width: 48px;
+  height: 146px;
   border-radius: 16px 0 0 16px;
   border-right: none;
   background: var(--hud-bg-strong);
   box-shadow: -1px 2px 6px rgba(15, 23, 42, 0.08), var(--hud-inner-bevel);
   -webkit-app-region: no-drag;
   user-select: none;
-  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+}
+
+.dock-tab .bar-tools {
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 8px 9px 7px;
 }
 
 .dock-drag-handle {
@@ -826,16 +831,31 @@ html, body, #root {
 }
 
 .pill-bar {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px 5px 8px;
-  border-radius: 999px;
+  position: relative;
+  width: 149px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 22px;
   background: var(--hud-bg-strong);
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), var(--hud-inner-bevel);
   -webkit-app-region: no-drag;
   user-select: none;
-  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height 280ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+}
+
+.pill-bar .bar-tools {
+  gap: 5px;
+  padding: 5px 8px;
+}
+
+/* Anchored to the corner the bar grows away from, so the buttons stay still while it changes size */
+.bar-tools {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  transition: opacity 160ms ease 90ms, transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 60ms;
 }
 
 .pill-grip {
@@ -1274,8 +1294,109 @@ html[data-hud-theme="dark"] .viewer-bar { background: #181b22; }
 
 .file-link:hover { color: var(--cobalt); text-decoration: underline; }
 
-.drop-active .pill-bar,
-.drop-active .dock-tab,
-.drop-active .drawer-shell { outline: 2px solid var(--cobalt); }
+/* Dragging a file over the hub turns the bar (or the open drawer) into a small window being edited */
+.hub-root { --drop-bg: color-mix(in srgb, var(--cobalt) 12%, var(--hud-bg-strong)); }
 
-.drop-hint { background: var(--cobalt); color: #fff; }
+.drop-zone {
+  --drop-ink: var(--cobalt);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--drop-ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+html[data-hud-theme="dark"] .drop-zone { --drop-ink: #7DA5FF; }
+
+.drop-zone svg {
+  width: 54px;
+  height: 54px;
+  stroke-width: 1.5;
+  overflow: visible;
+}
+
+.drop-window,
+.drop-pen { transform-box: fill-box; }
+.drop-window { transform-origin: 50% 0; }
+.drop-pen { transform-origin: 0 100%; fill: var(--drop-bg); }
+
+.drop-open .dock-tab,
+.drop-open .pill-bar:not(.drawer-shell + .pill-bar) { background: var(--drop-bg); }
+.drop-open .dock-tab { width: 96px; }
+.drop-open .pill-bar:not(.drawer-shell + .pill-bar) { height: 82px; }
+.drop-open :not(.drawer-shell + .pill-bar) > .bar-tools {
+  opacity: 0;
+  transform: scale(0.86);
+  pointer-events: none;
+  transition: opacity 90ms ease, transform 120ms ease;
+}
+
+.drop-open [data-tooltip]::after,
+.drop-open .tooltip-bubble { display: none; }
+
+.drop-open .drop-zone { opacity: 1; transition: opacity 160ms ease 60ms; }
+
+/* The window opens downward from its title bar, then the pen comes in and writes */
+.drop-over .drop-window { animation: dropWindowOpen 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.drop-over .drop-pen {
+  animation:
+    dropPenIn 240ms cubic-bezier(0.34, 1.5, 0.64, 1) 200ms backwards,
+    dropPenWrite 1500ms ease-in-out 460ms infinite;
+}
+.drop-line { stroke-dasharray: 1; }
+.drop-over .drop-line { animation: dropLineWrite 1500ms ease-in-out 460ms infinite backwards; }
+
+/* With the drawer open, the drawer is the input area and the bar below it stays as it is */
+.drawer-shell > .drop-zone { z-index: 70; border-radius: inherit; }
+.drawer-shell > .drop-zone svg { width: 72px; height: 72px; }
+.drop-open .drawer-shell > :not(.drop-zone) { opacity: 0; }
+.drop-open .drawer-shell > .drop-zone {
+  background: var(--drop-bg);
+}
+
+/* Dropped: the small window grows out of the bar, toward the review window that is opening */
+.drop-accepted .drop-window { fill: var(--hud-bg-strong); }
+.drop-accepted .drop-line { fill: none; }
+.drop-accepted .drop-pen { display: none; }
+.drop-accepted .drop-zone svg { animation: dropAccepted 420ms cubic-bezier(0.3, 0, 0.2, 1) forwards; }
+.drop-accepted .dock-tab .drop-zone svg { --drop-shift: -72px; }
+.drop-rejected .drop-zone svg { animation: dropRejected 320ms ease; }
+
+@keyframes dropWindowOpen {
+  from { opacity: 0; transform: scale(0.7, 0.2); }
+}
+
+@keyframes dropPenIn {
+  from { opacity: 0; transform: translate(4px, -4px) scale(0.5); }
+}
+
+@keyframes dropPenWrite {
+  0%, 100% { transform: none; }
+  45%, 75% { transform: translateX(7px); }
+}
+
+@keyframes dropLineWrite {
+  0%, 100% { stroke-dashoffset: 1; }
+  45%, 75% { stroke-dashoffset: 0; }
+}
+
+@keyframes dropAccepted {
+  0% { transform: none; opacity: 1; stroke-width: 1.5; }
+  60% { opacity: 1; }
+  100% { transform: translateX(var(--drop-shift, 0)) scale(2.5); opacity: 0; stroke-width: 0.7; }
+}
+
+@keyframes dropRejected {
+  0%, 100% { transform: none; }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-tab, .pill-bar, .bar-tools, .drop-zone, .drop-zone svg { transition: none !important; }
+  .drop-zone svg, .drop-zone svg * { animation: none !important; }
+  .drop-pen { transform: translateX(7px); }
+}

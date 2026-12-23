@@ -53,6 +53,30 @@ function OrcaIcon({ size = 18 }: { size?: number }) {
   );
 }
 
+type DropState = 'idle' | 'over' | 'accepted' | 'rejected';
+
+/** A small window with a pen, shown while a file is dragged over the hub: dropping it opens the file for review. */
+function DropZone({ label }: { label: string }) {
+  return (
+    <div className="drop-zone" role="img" aria-label={label}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+        <g className="drop-window">
+          <rect x="2.5" y="3" width="19" height="17.5" rx="2.25" />
+          <path d="M2.5 7.5h19M5.3 5.25h.01M7.4 5.25h.01M9.5 5.25h.01" />
+          <path d="M6.25 11.5h5" />
+          <path className="drop-line" pathLength={1} d="M6.25 16.25h7" />
+        </g>
+        <g className="drop-pen">
+          <path
+            transform="translate(-4.9 -1.8) scale(0.85)"
+            d="M21.378 15.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"
+          />
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 function isSubmitKeyEvent(e: React.KeyboardEvent, submitKey: SubmitKeyMode): boolean {
   if (e.key !== 'Enter' || e.nativeEvent.isComposing) return false;
   if (submitKey === 'enter') {
@@ -596,7 +620,7 @@ function FloatingHub() {
   const [lightbox, setLightbox] = useState<{ dataUrl: string; comment: CommentRecord; isCapture: boolean } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [hubDragging, setHubDragging] = useState(false);
-  const [dropActive, setDropActive] = useState(false);
+  const [dropState, setDropState] = useState<DropState>('idle');
 
   const lang: AppLanguage = state?.settings.language ?? 'en';
   const hubMode: HubMode = state?.settings.hubMode ?? 'floating';
@@ -762,6 +786,20 @@ function FloatingHub() {
     return () => { active = false; };
   }, [previewOpen, state?.comments, lang, customNote]);
 
+  // The bar grows while a file is over it, so the main process has to accept drops on the larger area.
+  const dropOpen = dropState !== 'idle';
+  useEffect(() => {
+    void window.hrb.setDropZoneOpen(dropOpen);
+  }, [dropOpen]);
+
+  useEffect(() => window.hrb.onDropLeft(() => setDropState((s) => (s === 'over' ? 'idle' : s))), []);
+
+  useEffect(() => {
+    if (dropState !== 'accepted' && dropState !== 'rejected') return;
+    const timer = setTimeout(() => setDropState('idle'), 420);
+    return () => clearTimeout(timer);
+  }, [dropState]);
+
   const flash = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice(null), 2200);
@@ -801,20 +839,19 @@ function FloatingHub() {
   return (
     <div
       ref={hubRootRef}
-      className={`hub-root ${isDocked ? 'docked-right' : ''} ${dropActive ? 'drop-active' : ''}`}
+      className={`hub-root ${isDocked ? 'docked-right' : ''} ${dropOpen ? `drop-open drop-${dropState}` : ''}`}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) setDropActive(true);
+        if (e.dataTransfer.types.includes('Files')) setDropState('over');
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(false);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropState('idle');
       }}
       onDrop={async (e) => {
-        setDropActive(false);
         const file = e.dataTransfer.files[0];
+        setDropState(!file ? 'idle' : /\.html?$/i.test(file.name) ? 'accepted' : 'rejected');
         if (file) reportOpen(await window.hrb.openDroppedHtml(file));
       }}
     >
-      {dropActive && !drawerOpen && <div className="hub-notice drop-hint">{t.hub.dropHint}</div>}
       {notice && !isDocked && (
         <div
           className="glass-surface hub-notice"
@@ -830,6 +867,7 @@ function FloatingHub() {
           className={`drawer-shell glass-surface ${isDocked ? 'docked' : ''}`}
           onMouseEnter={handleSurfaceEnter}
         >
+          <DropZone label={t.hub.dropHint} />
           {notice && isDocked && (
             <div
               style={{
@@ -1667,45 +1705,48 @@ function FloatingHub() {
           onMouseEnter={handleSurfaceEnter}
           onMouseLeave={handleSurfaceLeave}
         >
-          <span
-            className="dock-drag-handle"
-            data-tooltip={t.hub.dockDragTooltip}
-            data-tooltip-pos="left"
-            onPointerDown={handleDragPointerDown}
-          >
-            <GripHorizontal size={14} />
-          </span>
-          <button
-            type="button"
-            className="icon-btn cobalt"
-            data-tooltip={t.hub.pillCaptureTooltip}
-            data-tooltip-pos="left"
-            aria-label={t.hub.pillCaptureTooltip}
-            onClick={() => void window.hrb.triggerAnnotate()}
-          >
-            <Crosshair size={15} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            data-tooltip={t.hub.pillListTooltip}
-            data-tooltip-pos="left"
-            aria-label={t.hub.pillListAria(activeCount)}
-            onClick={() => toggleDrawer(true)}
-          >
-            <MessageSquareText size={15} />
-            {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            data-tooltip={t.hub.pillMinimizeTooltip}
-            data-tooltip-pos="left"
-            aria-label={t.hub.pillMinimizeTooltip}
-            onClick={() => void window.hrb.minimizeHubToTray()}
-          >
-            <Minus size={13} />
-          </button>
+          <DropZone label={t.hub.dropHint} />
+          <div className="bar-tools">
+            <span
+              className="dock-drag-handle"
+              data-tooltip={t.hub.dockDragTooltip}
+              data-tooltip-pos="left"
+              onPointerDown={handleDragPointerDown}
+            >
+              <GripHorizontal size={14} />
+            </span>
+            <button
+              type="button"
+              className="icon-btn cobalt"
+              data-tooltip={t.hub.pillCaptureTooltip}
+              data-tooltip-pos="left"
+              aria-label={t.hub.pillCaptureTooltip}
+              onClick={() => void window.hrb.triggerAnnotate()}
+            >
+              <Crosshair size={15} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              data-tooltip={t.hub.pillListTooltip}
+              data-tooltip-pos="left"
+              aria-label={t.hub.pillListAria(activeCount)}
+              onClick={() => toggleDrawer(true)}
+            >
+              <MessageSquareText size={15} />
+              {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
+            </button>
+            <button
+              type="button"
+              className="icon-btn sm"
+              data-tooltip={t.hub.pillMinimizeTooltip}
+              data-tooltip-pos="left"
+              aria-label={t.hub.pillMinimizeTooltip}
+              onClick={() => void window.hrb.minimizeHubToTray()}
+            >
+              <Minus size={13} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1716,45 +1757,48 @@ function FloatingHub() {
           onMouseEnter={handleSurfaceEnter}
           onMouseLeave={handleSurfaceLeave}
         >
-          <span
-            className="pill-grip"
-            title={t.hub.pillDragTitle}
-            onPointerDown={handleDragPointerDown}
-          >
-            <GripVertical size={14} />
-          </span>
-          <button
-            type="button"
-            className="icon-btn cobalt"
-            data-tooltip={t.hub.pillCaptureTooltip}
-            aria-label={t.hub.pillCaptureTooltip}
-            onClick={() => void window.hrb.triggerAnnotate()}
-          >
-            <Crosshair size={15} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn ${drawerOpen ? 'accent' : ''}`}
-            data-tooltip={t.hub.pillListTooltip}
-            aria-label={t.hub.pillListAria(activeCount)}
-            onClick={() => toggleDrawer(!drawerOpen)}
-          >
-            <MessageSquareText size={15} />
-            {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            data-tooltip={t.hub.pillMinimizeTooltip}
-            data-tooltip-align="right"
-            aria-label={t.hub.pillMinimizeTooltip}
-            onClick={() => {
-              if (drawerOpen) toggleDrawer(false);
-              void window.hrb.minimizeHubToTray();
-            }}
-          >
-            <Minus size={15} />
-          </button>
+          {!drawerOpen && <DropZone label={t.hub.dropHint} />}
+          <div className="bar-tools">
+            <span
+              className="pill-grip"
+              title={t.hub.pillDragTitle}
+              onPointerDown={handleDragPointerDown}
+            >
+              <GripVertical size={14} />
+            </span>
+            <button
+              type="button"
+              className="icon-btn cobalt"
+              data-tooltip={t.hub.pillCaptureTooltip}
+              aria-label={t.hub.pillCaptureTooltip}
+              onClick={() => void window.hrb.triggerAnnotate()}
+            >
+              <Crosshair size={15} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn ${drawerOpen ? 'accent' : ''}`}
+              data-tooltip={t.hub.pillListTooltip}
+              aria-label={t.hub.pillListAria(activeCount)}
+              onClick={() => toggleDrawer(!drawerOpen)}
+            >
+              <MessageSquareText size={15} />
+              {activeCount > 0 && <span className="icon-badge">{activeCount}</span>}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              data-tooltip={t.hub.pillMinimizeTooltip}
+              data-tooltip-align="right"
+              aria-label={t.hub.pillMinimizeTooltip}
+              onClick={() => {
+                if (drawerOpen) toggleDrawer(false);
+                void window.hrb.minimizeHubToTray();
+              }}
+            >
+              <Minus size={15} />
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -2225,10 +2269,12 @@ export function App() {
   // Without this, dropping a file anywhere would replace the app screen with that file.
   useEffect(() => {
     const prevent = (e: DragEvent) => e.preventDefault();
+    window.addEventListener('dragenter', prevent);
     window.addEventListener('dragover', prevent);
     window.addEventListener('drop', prevent);
     return () => {
-      window.removeEventListener('dragover', prevent);
+      window.removeEventListener('dragenter', prevent);
+    window.removeEventListener('dragover', prevent);
       window.removeEventListener('drop', prevent);
     };
   }, []);

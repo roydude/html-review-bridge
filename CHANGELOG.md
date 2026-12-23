@@ -2,6 +2,15 @@
 
 All notable changes to **HTML Review Bridge** are documented in this file.
 
+## [v1.1.5] - 2026-12-23
+
+A clearer response when you drag a file onto the bar.
+
+### Improvements & Fixes
+
+- **Dropping a File on the Bar:** The bar now turns into a small window with a pen instead of showing a message, a blue outline, and button tooltips. Drop an HTML file and the window grows out of the bar as the review window opens. Other file types make it shake and go back.
+- **Drops Without Moving the Cursor:** A file released right after the bar changed, without moving the cursor again, could be ignored. It now opens.
+
 ## [v1.1.4] - 2026-12-23
 
 A review window for local HTML files, launch at login, faster screen comments with multiple capture areas, and a simpler delivery panel.
