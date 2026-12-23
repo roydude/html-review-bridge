@@ -2,7 +2,7 @@
 
 ## 1. 모노레포 구성 및 기술 스택
 
-전용 HTML 뷰어를 유지하는 대신 **① 트레이 상주 데스크톱 허브(화면 오버레이 포함)** 와 **② 선택 설치형 초경량 브라우저 확장(DOM 부스터)** 으로 역할을 분리하고, 앵커링·내보내기 핵심 로직은 공유 패키지로 관리한다.
+**① 트레이 상주 데스크톱 허브(화면 오버레이, 로컬 HTML 검토 창 포함)** 와 **② 선택 설치형 초경량 브라우저 확장(DOM 부스터)** 으로 역할을 분리하고, 앵커링·내보내기 핵심 로직은 공유 패키지로 관리한다.
 
 ```text
 html-review-bridge/
@@ -42,8 +42,8 @@ flowchart TB
         Bridge["Native Messaging Host\n(확장 ID 검증 파이프)"]
         OCR["로컬 OCR 어댑터\n(macOS Vision / WinRT OCR)"]
         Store["SQLite (userData) + PNG Store\n+ chokidar 파일 감시"]
-        Exporter["Bundle Exporter\n(경로 Sanitizer · 폴더/ZIP)"]
-        AI["(Phase 2+) AI Bridge\n(Claude CLI / Local MCP)"]
+        Exporter["Bundle Exporter\n(경로 Sanitizer · 폴더)"]
+        AI["(Phase 2+) AI Bridge\n(Orca / Local MCP)"]
     end
 
     ExtSW <==>|"Native Messaging\n(stdin/stdout JSON)"| Bridge
@@ -80,6 +80,13 @@ flowchart TB
   - 매니페스트의 `allowed_origins`에 공식 확장 ID만 명시하여, 다른 확장이나 웹페이지가 로컬 브리지에 접속하는 것을 OS·브라우저 수준에서 차단한다.
   - Native Host 프로세스(`hrb-native-host`)는 경량 중계 바이너리로 동작해 실행 중인 Electron 트레이 앱과 OS 로컬 IPC(macOS Unix Domain Socket `0600` 권한 / Windows Named Pipe 현재 사용자 ACL)로 연결한다.
 
+### 3.3 로컬 HTML 검토 창
+- **분리:** 도구 모음은 앱 화면, 문서는 별도 `WebContentsView`에서 실행한다. 문서 영역은 `sandbox`, `contextIsolation`, 전용 저장소 파티션을 쓰며, 페이지 스크립트에는 앱 API를 노출하지 않는다. 선택 도구와 핀은 Isolated World의 Closed Shadow DOM에 그린다.
+- **IPC 확인:** `viewer:*` 채널은 문서 영역의 메인 프레임에서 온 요청만 처리한다.
+- **이동과 권한:** 로컬 HTML 링크는 검토 창에서, 웹 링크는 사용자가 조작한 직후에만 기본 브라우저에서 연다. 새 창, 카메라, 위치 등은 거부하고 클립보드 쓰기만 허용한다.
+- **캡처:** 문서 영역만 `capturePage()`로 저장하므로 화면 녹화 권한이 필요하지 않다.
+- **외부 요청:** 문서가 참조하는 외부 스크립트와 이미지는 브라우저와 같이 불러온다. 앱이 문서나 코멘트를 전송하지는 않는다.
+
 ---
 
 ## 4. OS 권한, 단축키 및 프라이버시 정책
@@ -94,33 +101,32 @@ flowchart TB
 ### 프라이버시 절대 원칙
 1. **네트워크 전송 0:** 캡처, 로컬 OCR, SQLite 저장, 묶음 생성 전 과정이 오프라인 로컬에서 실행된다. 텔레메트리·자동 업로드 없음.
 2. **명시적 실행 전 미리보기:** 클립보드 복사 외의 묶음 내보내기·AI 에이전트 전송은 반드시 포함 코멘트·이미지·경로 마스킹 여부를 미리 보여준 뒤 사용자 클릭으로만 실행한다.
-3. **절대 경로 기본 제외:** `file:///Users/...`, `C:\Users\...` 등 로컬 절대 경로는 기본 내보내기 산출물(`review.md`, `review.json`)에서 자동 제거·치환한다.
+3. **절대 경로 항상 제외:** `file:///Users/...`, `C:\Users\...` 등 로컬 절대 경로는 내보내기 산출물(`review.md`, `review.json`)에서 자동 제거·치환한다.
 
 ---
 
 ## 5. 단계별 AI 에이전트 연동 아키텍처
 
-[README.md](../README.md) 원칙: *"복사·파일 내보내기부터 → Claude Code 공식 세션 재개 검증 → 공식 SDK/CLI/API 범위 확장. 화면 자동 입력은 기본 방식으로 쓰지 않습니다."*
+[README.md](../README.md) 원칙: *"복사·파일 내보내기부터 → Orca와 로컬 MCP 연결 → 공식 SDK/CLI/API 범위 확장. 화면 자동 입력은 기본 방식으로 쓰지 않습니다."*
 
 ```mermaid
 flowchart LR
-    Hub["트레이 허브 (SQLite + Captures)"] --> S1["Stage 1 (MVP)\nMarkdown 복사 +\n검토 묶음 (폴더/ZIP)"]
-    Hub --> S2A["Stage 2a\nClaude Code CLI 어댑터\n(claude -p --resume <id>)"]
+    Hub["트레이 허브 (SQLite + Captures)"] --> S1["Stage 1 (MVP)\nMarkdown 복사 +\n검토 묶음 (폴더)"]
+    Hub --> S2A["Stage 2a\nOrca 에이전트 전송\n(orca CLI)"]
     Hub --> S2B["Stage 2b\n로컬 MCP 서버\n(html-review-bridge-mcp)"]
     Hub --> S3["Stage 3\nCodex CLI / Antigravity 등\n공식 SDK·CLI 어댑터"]
 
     S1 --> AnyAI["모든 AI 에이전트 · 웹 채팅"]
-    S2A --> Claude["Claude Code 기존 세션"]
+    S2A --> Orca["실행 중인 Orca 에이전트"]
     S2B --> MCPAgents["MCP 지원 에이전트\n(Claude Code · Codex · Antigravity)"]
 ```
 
 ### Stage 1 (MVP): 범용 복사 및 검토 묶음
 - Claude Code, GPT/Codex, Antigravity, Grok Build, 웹 채팅 등 어떤 클라이언트에든 즉시 붙여 넣거나 첨부.
 
-### Stage 2a: Claude Code 공식 세션 연결 (`--resume`)
-- 이미 만들어진 HTML을 보고 원래 세션을 자동 추측하지 않는다.
-- 사용자가 프로젝트 경로와 세션 ID를 명시적으로 연결하거나, 에이전트가 HTML을 생성할 때 함께 호출할 수 있는 경량 CLI/Hook(`hrb register --file <path> --agent claude-code --session <id> --project <dir>`)으로 매핑한다.
-- 전송 전 실행 명령과 포함 내용을 미리 보여주고, 세션 연결 실패 시 "새 대화" 표시 또는 복사/내보내기로 폴백한다.
+### Stage 2a: Orca 에이전트 전송
+- 실행 중인 Orca 채팅과 터미널 에이전트 목록에서 대상을 선택해 검토 묶음 경로를 전달한다.
+- 전송 전 포함 내용을 미리 보여주고, 실패하면 묶음 폴더 경로를 클립보드에 복사한다.
 
 ### Stage 2b: 로컬 MCP 서버 (`html-review-bridge-mcp`)
 사용자가 설정에서 명시적으로 켠 경우에만 동작하는 로컬 전용(stdio) MCP 서버:

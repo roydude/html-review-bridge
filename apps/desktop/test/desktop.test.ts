@@ -1,8 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildAgentHandoffPrompt,
   buildMcpConfigSnippet,
@@ -12,10 +12,19 @@ import {
   parseOrcaAgentListJson,
   sendBundleToOrca
 } from '../src/main/agent-bridge.js';
-import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from '../src/main/exporter.js';
+import { describeAgent } from '../src/renderer/AgentIcon.js';
+import { getCopy } from '../src/renderer/i18n.js';
+import { clipboardPath, exportBundleToFolder, exportSingleCommentForCopy } from '../src/main/exporter.js';
 import { decodeNativeMessages, encodeNativeMessage, generateNativeManifest } from '../src/main/native-bridge.js';
+import { parseCapturedPage } from '../src/main/capture-context.js';
+import * as ocr from '../src/main/ocr.js';
+import { rendererSnapshot, type ActiveSnapshot } from '../src/main/overlay.js';
+import { saveScreenComment } from '../src/main/screen-comment.js';
 import { hashFileSha256, ReviewStore } from '../src/main/store.js';
 import { compareSemver, isAllowedReleaseUrl, pickInstallerDownloadUrl } from '../src/main/updater.js';
+import { findHtmlArgument, isHtmlPath } from '../src/main/viewer.js';
+
+vi.mock('electron', () => ({}));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_REPORT = path.resolve(__dirname, '../../../fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
@@ -34,6 +43,7 @@ function makeTempDir(prefix: string): string {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   while (tempDirs.length > 0) {
     const d = tempDirs.pop()!;
     rmSync(d, { recursive: true, force: true });
@@ -61,7 +71,6 @@ describe('ReviewStore & Exporter integration (Korean paths, persistence, immutab
       captureSource: 'dom_booster',
       targetType: 'element',
       status: 'open',
-      tag: 'copy',
       body: "KPI 1번 카드의 '142명'을 '142팀'으로 수정해 주세요.",
       documentHashAtCreation: session.contentHash,
       sectionContext: { kind: 'section', identifier: '#section-summary', title: '1. 핵심 운영 지표', index: 0, urlHash: null },
@@ -83,7 +92,6 @@ describe('ReviewStore & Exporter integration (Korean paths, persistence, immutab
       captureSource: 'screen_overlay',
       targetType: 'area',
       status: 'open',
-      tag: 'layout',
       body: 'Canvas 막대 차트 우측 상단 범례가 막대와 겹칩니다.',
       documentHashAtCreation: session.contentHash,
       screenContext: {
@@ -103,7 +111,6 @@ describe('ReviewStore & Exporter integration (Korean paths, persistence, immutab
       captureSource: 'dom_booster',
       targetType: 'element',
       status: 'open',
-      tag: 'data',
       body: '디자인 시스템 셀 증감률 수치 출처를 주석으로 추가해 주세요.',
       documentHashAtCreation: session.contentHash,
       sectionContext: { kind: 'section', identifier: '#section-teams', title: '3. 가상 팀별 세부 현황', index: 2, urlHash: null },
@@ -129,7 +136,7 @@ describe('ReviewStore & Exporter integration (Korean paths, persistence, immutab
 
     // Export folder bundle (default English) and verify zero absolute path leaks
     const exportRoot = makeTempDir('hrb-export-');
-    const folderRes = exportBundleToFolder(store2, session.id, exportRoot, { excludeAbsolutePaths: true });
+    const folderRes = exportBundleToFolder(store2, session.id, exportRoot);
     expect(existsSync(folderRes.reviewMdPath)).toBe(true);
     expect(existsSync(folderRes.reviewJsonPath)).toBe(true);
     expect(folderRes.imagePaths).toHaveLength(3);
@@ -138,27 +145,51 @@ describe('ReviewStore & Exporter integration (Korean paths, persistence, immutab
     const jsonContent = readFileSync(folderRes.reviewJsonPath, 'utf8');
     expect(mdContent).not.toContain(os.homedir());
     expect(jsonContent).not.toContain(os.homedir());
-    expect(mdContent).toContain('#1 [DOM Element · Copy]');
-    expect(mdContent).toContain('#2 [Screen Capture · Layout]');
-    expect(mdContent).toContain('#3 [DOM Element · Data]');
+    expect(mdContent).toContain('#1 [DOM Element]');
+    expect(mdContent).toContain('#2 [Screen Capture]');
+    expect(mdContent).toContain('#3 [DOM Element]');
 
     // Switch language to Korean and verify localized export
     store2.updateSettings({ language: 'ko' });
-    const koFolderRes = exportBundleToFolder(store2, session.id, exportRoot, { excludeAbsolutePaths: true });
+    const koFolderRes = exportBundleToFolder(store2, session.id, exportRoot);
     const koMdContent = readFileSync(koFolderRes.reviewMdPath, 'utf8');
-    expect(koMdContent).toContain('#1 [DOM 요소 · 문구]');
-    expect(koMdContent).toContain('#2 [화면 캡처 · 레이아웃]');
-    expect(koMdContent).toContain('#3 [DOM 요소 · 데이터]');
-
-    // Export ZIP bundle
-    const zipPath = path.join(exportRoot, 'bundle.zip');
-    const zipRes = await exportBundleToZip(store2, session.id, zipPath, { excludeAbsolutePaths: true });
-    expect(existsSync(zipRes.zipPath)).toBe(true);
-    expect(zipRes.includedCommentCount).toBe(3);
+    expect(koMdContent).toContain('#1 [DOM 요소]');
+    expect(koMdContent).toContain('#2 [화면 캡처]');
+    expect(koMdContent).toContain('#3 [DOM 요소]');
 
     // Verify original HTML file remained 100% untouched
     const hashAfter = hashFileSha256(FIXTURE_REPORT);
     expect(hashAfter).toBe(hashBefore);
+  });
+});
+
+describe('opening HTML files in the review window', () => {
+  it('finds the HTML file among launch arguments and resolves it against the launch folder', () => {
+    const cwd = path.resolve('/work/acme-web');
+    expect(findHtmlArgument(['app', '--flag=a.html', '보고서 샘플/a b.HTML'], cwd)).toBe(path.join(cwd, '보고서 샘플/a b.HTML'));
+    expect(findHtmlArgument(['app.html', 'notes.txt', '.'], cwd)).toBeNull();
+    expect(isHtmlPath('/work/index.htm')).toBe(true);
+    expect(isHtmlPath('/work/index.html.zip')).toBe(false);
+  });
+
+  it('continues the review in progress for a file and refreshes every review of it after an edit', () => {
+    const dir = makeTempDir('hrb-viewer-');
+    const file = path.join(dir, 'index.html');
+    writeFileSync(file, '<h1>v1</h1>');
+    const store = new ReviewStore(path.join(dir, 'data'));
+    const first = store.createOrGetLocalFileSession(file);
+    const second = store.attachLocalFileToSession(store.createScreenSession().id, file)!;
+    store.setActiveSession(first.id);
+    expect(store.createOrGetLocalFileSession(file).id).toBe(first.id);
+
+    store.setActiveSession(second.id);
+    expect(store.createOrGetLocalFileSession(file).id).toBe(second.id);
+
+    writeFileSync(file, '<h1>v2</h1>');
+    expect(store.handleDocumentModified(file)?.session.id).toBe(second.id);
+    const hash = hashFileSha256(file);
+    expect(store.listSessions().filter((s) => s.canonicalPath === second.canonicalPath).map((s) => s.contentHash)).toEqual([hash, hash]);
+    expect(store.handleDocumentModified(file)).toBeNull();
   });
 });
 
@@ -234,6 +265,18 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
     expect(targets[0].repo).toBe('acme-web');
     expect(targets[1].kind).toBe('chat');
     expect(targets[1].orcaSessionId).toBe('live-chat-1');
+  });
+
+  it('names Orca agents by logo, and keeps unknown agents and plain shells readable', () => {
+    const t = getCopy('ko');
+    for (const id of ['claude', 'claude-agent-teams', 'codex', 'antigravity', 'cursor', 'grok']) {
+      const { name, brand } = describeAgent(id, t);
+      expect(name).not.toBe(id);
+      expect(brand?.light && brand.dark).toBeTruthy();
+    }
+    expect(describeAgent('rovo', t)).toEqual({ name: 'rovo', brand: null });
+    expect(describeAgent('constructor', t).brand).toBeNull();
+    expect(describeAgent('terminal', t)).toEqual({ name: '에이전트 확인 안 됨', brand: null });
   });
 
   it('generates clean handoff prompt (English default & Korean option) and stdio-only MCP config JSON', () => {
@@ -323,6 +366,12 @@ describe('Agent Bridge (Orca discovery, handoff prompt, local stdio MCP config)'
 });
 
 describe('Single-item image copy, configured exportRootDir, and safe auto-cleanup', () => {
+  it('keeps image and bundle locations usable without copying absolute home prefixes', () => {
+    const local = path.join(os.homedir(), 'acme-web', 'review-item', 'comment.png');
+    expect(clipboardPath(local)).toBe('~/acme-web/review-item/comment.png');
+    expect(clipboardPath(path.resolve(os.homedir(), '..', 'acme-other', 'item.png'))).toBe('item.png');
+  });
+
   it('creates timestamped review-item folder inside exportRootDir with PNG path and safely auto-cleans only managed dirs when resolved', () => {
     const dataDir = makeTempDir('hrb-store-');
     const customExportRoot = makeTempDir('hrb-custom-exports-');
@@ -338,13 +387,12 @@ describe('Single-item image copy, configured exportRootDir, and safe auto-cleanu
       captureSource: 'screen_overlay',
       targetType: 'area',
       status: 'open',
-      tag: 'layout',
       body: '단일 복사에도 사진 경로 포함',
       documentHashAtCreation: null,
       capture: { contextPngPath: pngName, width: 100, height: 80 }
     });
 
-    const single = exportSingleCommentForCopy(store, session.id, comment, true, 0);
+    const single = exportSingleCommentForCopy(store, session.id, comment, 0);
     expect(path.dirname(single.outputDir)).toBe(path.resolve(customExportRoot));
     expect(path.basename(single.outputDir)).toMatch(/^review-item-01-/);
     expect(single.imagePath && existsSync(single.imagePath)).toBe(true);
@@ -361,10 +409,9 @@ describe('Single-item image copy, configured exportRootDir, and safe auto-cleanu
     expect(store.cleanupExportedBundles({ ignoreGrace: true })).toHaveLength(0);
     expect(existsSync(single.outputDir)).toBe(true);
 
-    // Inline editing updates body and tag cleanly
-    const edited = store.updateComment(comment.id, { body: '수정된 코멘트 내용', tag: 'copy' });
+    // Inline editing updates the body cleanly
+    const edited = store.updateComment(comment.id, { body: '수정된 코멘트 내용' });
     expect(edited?.body).toBe('수정된 코멘트 내용');
-    expect(edited?.tag).toBe('copy');
 
     // When autoCleanupExports is OFF, even resolved folders stay intact
     store.updateSettings({ autoCleanupExports: false });
@@ -419,5 +466,136 @@ describe('Update checker (semver comparison, allowlisted GitHub URLs, OS install
         fallback
       )
     ).toBe(fallback);
+  });
+});
+
+describe('screen capture save and enrichment', () => {
+  const selectionRect = { x: 100, y: 120, width: 60, height: 24 };
+  const input = { selectionRect, body: 'Align labels', continueAnnotating: false };
+  const actions = () => ({
+    saveAttachments: () => [],
+    watchSessionFile: vi.fn(),
+    closeOverlay: vi.fn(),
+    notifyHubUpdated: vi.fn()
+  });
+  const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  function snapshot(url?: string): ActiveSnapshot {
+    return {
+      displayId: 1, displayBounds: { x: 0, y: 0, width: 1440, height: 900 }, scaleFactor: 2,
+      imageWidth: 2880, imageHeight: 1800, dataUrl: 'data:image/png;base64,synthetic',
+      thumbnail: {
+        getSize: () => ({ width: 2880, height: 1800 }),
+        crop: (size: Electron.Rectangle) => ({ getSize: () => size, toPNG: () => TINY_PNG })
+      } as unknown as Electron.NativeImage,
+      page: parseCapturedPage(JSON.stringify({ url, title: 'Acme checkout' }))
+    };
+  }
+
+  it('auto-links a decoded HTML path with its hash, keeping each later page and the original link distinct', () => {
+    const store = new ReviewStore(makeTempDir('hrb-capture-'));
+    store.updateSettings({ ocrEnabled: false });
+    const callbacks = actions();
+    const source = snapshot(pathToFileURL(FIXTURE_REPORT).href + '?secret=yes#section');
+    const payload = rendererSnapshot(source);
+    expect(payload).not.toHaveProperty('thumbnail');
+    expect(payload).not.toHaveProperty('page');
+    expect(payload.dataUrl).toBe(source.dataUrl);
+    const first = saveScreenComment(store, source, input, callbacks);
+    const session = store.getActiveSession()!;
+    expect(session.canonicalPath).toBe(FIXTURE_REPORT);
+    expect(session.relativePath).toBe('fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
+    expect(first.screenContext?.relativePathHint).toBe(session.relativePath);
+    expect(first.documentHashAtCreation).toBe(hashFileSha256(FIXTURE_REPORT));
+    expect(first.documentHashAtCreation).toMatch(/^[a-f0-9]{64}$/);
+    expect(callbacks.watchSessionFile).toHaveBeenCalledWith(FIXTURE_REPORT);
+    const other = path.join(makeTempDir('acme-web-'), 'second page.htm');
+    writeFileSync(other, '<title>Acme</title>');
+    const second = saveScreenComment(store, snapshot(pathToFileURL(other).href), input, callbacks);
+    expect(second.screenContext?.relativePathHint).toBe('second page.htm');
+    expect(store.getActiveSession()?.canonicalPath).toBe(FIXTURE_REPORT);
+    expect(callbacks.watchSessionFile).toHaveBeenCalledTimes(1);
+    const bundle = exportBundleToFolder(store, session.id);
+    for (const file of [bundle.reviewMdPath, bundle.reviewJsonPath]) {
+      const content = readFileSync(file, 'utf8');
+      expect(content).toContain(session.relativePath);
+      expect(content).toContain('second page.htm');
+      expect(content).not.toContain(path.dirname(other));
+      expect(content).not.toContain(session.projectRootPath);
+      expect(content).not.toMatch(/file:\/\/|secret|untitled\.html/);
+    }
+  });
+
+  it('ignores inaccessible, remote or non-HTML files and preserves explicit links', () => {
+    const store = new ReviewStore(makeTempDir('hrb-capture-'));
+    const linked = path.join(makeTempDir('acme-web-'), 'index.html');
+    writeFileSync(linked, '<title>Acme</title>');
+    store.createOrGetLocalFileSession(linked);
+    for (const url of ['file:///missing/acme.html', 'file://remote/acme.html', 'file:///bad%00file.htm', pathToFileURL(store.getDbFilePath()).href]) {
+      expect(snapshot(url).page.localFilePath).toBeUndefined();
+    }
+    const source = snapshot(pathToFileURL(FIXTURE_REPORT).href);
+    const comment = saveScreenComment(store, { ...source, thumbnail: null }, input, actions());
+    expect(comment.screenContext?.relativePathHint).toContain('fixtures/');
+    expect(store.getActiveSession()?.canonicalPath).toBe(linked);
+    expect(comment.capture).toBeNull();
+  });
+
+  it('saves and closes before OCR starts, then enriches only the original capture without losing edits', async () => {
+    const store = new ReviewStore(makeTempDir('hrb-capture-'));
+    const callbacks = actions();
+    let finish!: (result: ocr.LocalOcrResult) => void;
+    const recognize = vi.spyOn(ocr, 'runLocalOcr').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const source = snapshot('http://user:secret@localhost:5173/cart?key=secret#details');
+    source.page.bounds = { x: 30, y: 10, width: 768, height: 1024 };
+    const record = saveScreenComment(store, source, {
+      ...input, selectionRects: [selectionRect, { ...selectionRect, x: 780 }]
+    }, callbacks);
+    expect(callbacks.closeOverlay).toHaveBeenCalledOnce();
+    expect(recognize).not.toHaveBeenCalled();
+    const saved = new ReviewStore(path.dirname(store.getDbFilePath())).getComments(record.sessionId)[0];
+    expect(saved.screenContext).toMatchObject({
+      selectionRect, pageUrl: 'http://localhost:5173/cart', layoutHint: '768x1024 · Tablet', ocr: null
+    });
+    expect(saved.screenContext?.highlightNormalizedRects).toHaveLength(2);
+    expect(saved.screenContext?.contextCropRect).toEqual({ x: 0, y: 0, width: 1020, height: 324 });
+    const pending = exportSingleCommentForCopy(store, record.sessionId, saved);
+    expect(pending.markdown).toContain('#2 (780, 120, 60x24)');
+    expect(pending.markdown).not.toMatch(/secret|untitled\.html|OCR/);
+    expect(readFileSync(store.getDbFilePath(), 'utf8')).not.toContain('secret');
+    await nextTurn();
+    expect(recognize).toHaveBeenCalledWith(store.resolveCapturePath(record.sessionId, record.capture!.contextPngPath));
+    store.updateComment(record.id, { body: 'Edited' });
+    store.createScreenSession('Next');
+    const external = new ReviewStore(path.dirname(store.getDbFilePath()));
+    external.updateCommentStatus(record.id, 'resolved');
+    finish({ text: 'Acme total', engine: 'macos-vision', confidence: 0.9 });
+    await nextTurn();
+    const ready = new ReviewStore(path.dirname(store.getDbFilePath())).getComments(record.sessionId)[0];
+    expect(ready).toMatchObject({ body: 'Edited', status: 'resolved', screenContext: { ocr: { text: 'Acme total' } } });
+    expect(exportSingleCommentForCopy(store, record.sessionId, ready).markdown).toContain('Acme total');
+    expect(callbacks.notifyHubUpdated).toHaveBeenCalledOnce();
+  });
+
+  it('keeps drawing on continue, ignores stale OCR and skips OCR when disabled', async () => {
+    const store = new ReviewStore(makeTempDir('hrb-capture-'));
+    const callbacks = actions();
+    const recognize = vi.spyOn(ocr, 'runLocalOcr').mockResolvedValue({ text: 'Stale', engine: 'macos-vision', confidence: 1 });
+    const source = snapshot();
+    const keepDrawing = { ...input, continueAnnotating: true };
+    const removed = saveScreenComment(store, source, keepDrawing, callbacks);
+    const replaced = saveScreenComment(store, source, keepDrawing, callbacks);
+    store.deleteComment(removed.id);
+    store.updateComment(replaced.id, { capture: null });
+    store.updateSettings({ ocrEnabled: false });
+    const last = saveScreenComment(store, source, keepDrawing, callbacks);
+    await nextTurn();
+    expect(recognize).toHaveBeenCalledTimes(2);
+    expect(callbacks.closeOverlay).not.toHaveBeenCalled();
+    expect(callbacks.notifyHubUpdated).not.toHaveBeenCalled();
+    expect(last.screenContext?.selectionRects).toBeUndefined();
+    expect(last.screenContext?.layoutHint).toBe('1440x900 · Desktop');
+    const comments = store.getComments(last.sessionId);
+    expect(comments).toHaveLength(2);
+    expect(comments.every((item) => !item.screenContext?.ocr)).toBe(true);
   });
 });

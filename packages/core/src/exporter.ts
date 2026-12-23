@@ -1,32 +1,12 @@
 import type {
   AppLanguage,
   CommentRecord,
-  CommentTag,
   ExportBundle,
   ExportOptions,
-  ReviewSession
+  ReviewSession,
+  ScreenOverlayContext
 } from './types.js';
-import { deriveRelativePath, sanitizeTextPaths } from './sanitizer.js';
-
-const TAG_LABELS: Record<AppLanguage, Record<CommentTag, string>> = {
-  en: {
-    copy: 'Copy',
-    layout: 'Layout',
-    data: 'Data',
-    question: 'Question'
-  },
-  ko: {
-    copy: '문구',
-    layout: '레이아웃',
-    data: '데이터',
-    question: '질문'
-  }
-};
-
-function formatTag(tag: CommentTag | null | undefined, lang: AppLanguage): string {
-  if (!tag) return lang === 'ko' ? '일반' : 'General';
-  return TAG_LABELS[lang][tag];
-}
+import { deriveRelativePath, fileUrlToLocalPath, sanitizePageUrl, sanitizeTextPaths, sanitizeWindowTitle } from './sanitizer.js';
 
 function formatSourceLabel(comment: CommentRecord, lang: AppLanguage): string {
   if (comment.captureSource === 'dom_booster') {
@@ -56,6 +36,43 @@ function padNum(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+function documentPath(session: ReviewSession): string | null {
+  if (session.relativePath) return session.relativePath;
+  if (!session.canonicalPath) return session.fileName;
+  return deriveRelativePath(session.canonicalPath, session.projectRootPath, session.fileName);
+}
+
+function exportScreenContext(sc: ScreenOverlayContext, session: ReviewSession): ScreenOverlayContext {
+  // Old/imported records may still contain raw browser URLs or local paths.
+  const hint = sc.relativePathHint || sc.pageUrl;
+  const localPath = hint && (fileUrlToLocalPath(hint) || (/^(?:[a-z]:)?[\\/]/i.test(hint) ? hint : null));
+  return {
+    ...sc,
+    pageUrl: sanitizePageUrl(sc.pageUrl),
+    relativePathHint: localPath ? deriveRelativePath(localPath, session.projectRootPath, null) : sc.relativePathHint,
+    windowTitleHint: sanitizeWindowTitle(sc.windowTitleHint)
+  };
+}
+
+function formatSelection(sc: ScreenOverlayContext): string {
+  const rects = sc.selectionRects?.length ? sc.selectionRects : [sc.selectionRect];
+  return rects.map((r, index) => {
+    const coords = `(${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})`;
+    return rects.length > 1 ? `#${index + 1} ${coords}` : coords;
+  }).join(' · ');
+}
+
+function formatLayout(sc: ScreenOverlayContext): string | null {
+  const wb = sc.windowBounds;
+  return sc.layoutHint || (wb && `${Math.round(wb.width)}x${Math.round(wb.height)}`) || null;
+}
+
+function formatCaptureSummary(sc: ScreenOverlayContext): string {
+  const page = sc.relativePathHint || sc.pageUrl;
+  return [page, sc.windowTitleHint, formatLayout(sc)].filter(Boolean).join(' · ')
+    || `${sc.displayBounds.width}x${sc.displayBounds.height}`;
+}
+
 export function selectExportComments(
   comments: CommentRecord[],
   options: ExportOptions = {}
@@ -78,19 +95,19 @@ export function selectExportComments(
 export function generateSingleCommentMarkdown(
   session: ReviewSession,
   comment: CommentRecord,
-  excludeAbsolutePaths = true,
   captureFilePath?: string | null,
   language: AppLanguage = 'en'
 ): string {
   const ko = language === 'ko';
-  const relPath =
-    session.relativePath ?? deriveRelativePath(session.canonicalPath, session.projectRootPath, session.fileName);
+  const relPath = documentPath(session);
   const pathCtx = {
     canonicalPath: session.canonicalPath,
     projectRootPath: session.projectRootPath,
     relativePath: relPath
   };
-  const displayPath = excludeAbsolutePaths ? relPath : (session.canonicalPath || relPath);
+  const sc = comment.screenContext && exportScreenContext(comment.screenContext, session);
+  const displayPath = sc?.relativePathHint || sc?.pageUrl ||
+    relPath || sanitizePageUrl(session.pageUrl) || session.title;
   const sectionLabel = formatSectionLabel(comment, language);
 
   const lines = [
@@ -110,8 +127,11 @@ export function generateSingleCommentMarkdown(
     }
     const idStr = idParts.length > 0 ? `${idParts.join(', ')} | ` : '';
     lines.push(`- ${ko ? '경로' : 'Path'}: ${idStr}\`${a.cssPath}\``);
-  } else if (comment.screenContext?.ocr?.text) {
-    lines.push(`- ${ko ? '인식 텍스트 (로컬 OCR)' : 'Recognized text (Local OCR)'}: "${comment.screenContext.ocr.text}"`);
+  } else if (sc) {
+    if (sc.windowTitleHint) lines.push(`- ${ko ? '창 제목' : 'Window'}: ${sc.windowTitleHint}`);
+    if (sc.ocr?.text?.trim()) {
+      lines.push(`- ${ko ? '인식 텍스트 (로컬 OCR)' : 'Recognized text (Local OCR)'}: "${sc.ocr.text}"`);
+    }
   }
 
   if (comment.domGeometry) {
@@ -120,12 +140,10 @@ export function generateSingleCommentMarkdown(
     lines.push(
       `- ${ko ? '위치' : 'Position'}: (${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)}) @ ${vp.width}x${vp.height}`
     );
-  } else if (comment.screenContext) {
-    const r = comment.screenContext.selectionRect;
-    const wb = comment.screenContext.windowBounds;
-    const winSuffix = wb ? ` @ ${Math.round(wb.width)}x${Math.round(wb.height)}` : '';
+  } else if (sc) {
+    const layout = formatLayout(sc);
     lines.push(
-      `- ${ko ? '화면 선택 영역' : 'Screen selection'}: (${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})${winSuffix}`
+      `- ${ko ? '화면 선택 영역' : 'Screen selection'}: ${formatSelection(sc)}${layout ? ` @ ${layout}` : ''}`
     );
   }
 
@@ -134,9 +152,13 @@ export function generateSingleCommentMarkdown(
   }
 
   const raw = lines.join('\n');
-  const sanitized = excludeAbsolutePaths ? sanitizeTextPaths(raw, pathCtx) : raw;
-  if (captureFilePath && captureFilePath.trim()) {
-    return `${sanitized}\n- ${ko ? '캡처 이미지' : 'Screenshot'}: \`${captureFilePath.trim()}\``;
+  const sanitized = sanitizeTextPaths(raw, pathCtx);
+  const capturePath = captureFilePath?.trim();
+  if (capturePath) {
+    const image = /^(?:[a-z]:)?[\\/]/i.test(capturePath)
+      ? capturePath.split(/[\\/]/).pop()
+      : capturePath;
+    return `${sanitized}\n- ${ko ? '캡처 이미지' : 'Screenshot'}: \`${image}\``;
   }
   return sanitized;
 }
@@ -148,19 +170,19 @@ export function buildExportBundle(
 ): ExportBundle {
   const language: AppLanguage = options.language ?? 'en';
   const ko = language === 'ko';
-  const excludeAbsolutePaths = options.excludeAbsolutePaths ?? true;
   const includeAgentInstructions = options.includeAgentInstructions ?? true;
   const exportedAt = options.exportedAt ?? new Date().toISOString();
 
-  const relPath =
-    session.relativePath ?? deriveRelativePath(session.canonicalPath, session.projectRootPath, session.fileName);
+  const relPath = documentPath(session);
   const pathCtx = {
     canonicalPath: session.canonicalPath,
     projectRootPath: session.projectRootPath,
     relativePath: relPath
   };
 
-  const includedComments = selectExportComments(comments, options);
+  const includedComments = selectExportComments(comments, options).map((c) =>
+    c.screenContext ? { ...c, screenContext: exportScreenContext(c.screenContext, session) } : c
+  );
   const imageRelativePaths: Record<string, string> = {};
   const attachmentRelativePaths: Record<string, string[]> = {};
 
@@ -176,8 +198,22 @@ export function buildExportBundle(
   });
 
   const docTitle = session.fileName || session.title;
-  const displayPath = excludeAbsolutePaths ? relPath : (session.canonicalPath || relPath);
-  const hashShort = session.contentHash ? session.contentHash.slice(0, 12) : ko ? '미연결' : 'unlinked';
+  const captures = [...new Set(includedComments.flatMap((c) =>
+    c.screenContext ? [formatCaptureSummary(c.screenContext)] : []
+  ))];
+  const pageUrl = sanitizePageUrl(session.pageUrl);
+  const sourceLines: string[] = [];
+  if (relPath) {
+    sourceLines.push(`- **${ko ? '상대 경로' : 'Relative Path'}:** \`${relPath}\``);
+    if (session.contentHash) {
+      sourceLines.push(`- **${ko ? '문서 지문' : 'Document Fingerprint'} (SHA-256):** \`${session.contentHash.slice(0, 12)}\``);
+    }
+  } else if (captures.length > 0) {
+    const more = captures.length > 1 ? (ko ? ` 외 ${captures.length - 1}개` : ` (+${captures.length - 1} more)`) : '';
+    sourceLines.push(`- **${ko ? '캡처 화면' : 'Captured Screen'}:** \`${captures[0]}\`${more}`);
+  } else if (pageUrl) {
+    sourceLines.push(`- **${ko ? '페이지' : 'Page'}:** \`${pageUrl}\``);
+  }
   const openCount = includedComments.filter((c) => c.status === 'open').length;
   const reconfirmCount = includedComments.filter((c) => c.status === 'needs_reconfirm').length;
 
@@ -185,8 +221,7 @@ export function buildExportBundle(
     ? [
         `# HTML 검토 요청: ${docTitle}`,
         '',
-        `- **상대 경로:** \`${displayPath}\``,
-        `- **문서 지문 (SHA-256):** \`${hashShort}\``,
+        ...sourceLines,
         `- **검토 시각:** ${exportedAt}`,
         `- **포함 코멘트:** ${includedComments.length}건 (열림 ${openCount}${reconfirmCount > 0 ? `, 재확인 필요 ${reconfirmCount}` : ''})`,
         ''
@@ -194,8 +229,7 @@ export function buildExportBundle(
     : [
         `# HTML Review Request: ${docTitle}`,
         '',
-        `- **Relative Path:** \`${displayPath}\``,
-        `- **Document Fingerprint (SHA-256):** \`${hashShort}\``,
+        ...sourceLines,
         `- **Reviewed At:** ${exportedAt}`,
         `- **Included Comments:** ${includedComments.length} (${openCount} open${reconfirmCount > 0 ? `, ${reconfirmCount} needs reconfirm` : ''})`,
         ''
@@ -229,7 +263,7 @@ export function buildExportBundle(
     const statusNote =
       c.status === 'needs_reconfirm' ? (ko ? ' [재확인 필요]' : ' [Needs Reconfirm]') : '';
     mdLines.push(
-      `## #${c.number} [${formatSourceLabel(c, language)} · ${formatTag(c.tag, language)}] ${formatSectionLabel(c, language)}${statusNote}`
+      `## #${c.number} [${formatSourceLabel(c, language)}] ${formatSectionLabel(c, language)}${statusNote}`
     );
     mdLines.push('');
     mdLines.push(`- **${ko ? '코멘트' : 'Comment'}:** ${c.body.trim()}`);
@@ -261,25 +295,20 @@ export function buildExportBundle(
 
     if (c.captureSource === 'screen_overlay' && c.screenContext) {
       const sc = c.screenContext;
-      if (sc.ocr?.text) {
+      const page = sc.relativePathHint || sc.pageUrl;
+      if (page) mdLines.push(`- **${ko ? '캡처 페이지' : 'Captured Page'}:** \`${page}\``);
+      if (sc.ocr?.text?.trim()) {
         mdLines.push(`- **${ko ? '영역 내 인식 텍스트 (로컬 OCR)' : 'Recognized Text (Local OCR)'}:** \`${sc.ocr.text}\``);
       }
       if (sc.windowTitleHint) {
         mdLines.push(`- **${ko ? '창 제목 단서' : 'Window Title Hint'}:** ${sc.windowTitleHint}`);
       }
-      const r = sc.selectionRect;
-      const wb = sc.windowBounds;
-      if (ko) {
-        const winPart = wb ? ` · 창 크기 \`${Math.round(wb.width)}x${Math.round(wb.height)}\`` : '';
-        mdLines.push(
-          `- **화면 위치:** 디스플레이 \`${sc.displayBounds.width}x${sc.displayBounds.height}\` (배율 ${sc.scaleFactor}x)${winPart} · 선택 영역 \`(${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})\``
-        );
-      } else {
-        const winPart = wb ? ` · Window \`${Math.round(wb.width)}x${Math.round(wb.height)}\`` : '';
-        mdLines.push(
-          `- **Screen Position:** Display \`${sc.displayBounds.width}x${sc.displayBounds.height}\` (${sc.scaleFactor}x)${winPart} · Selection \`(${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.width)}x${Math.round(r.height)})\``
-        );
-      }
+      const layout = formatLayout(sc);
+      const layoutLabel = sc.windowBounds ? (ko ? '창 크기' : 'Window') : (ko ? '레이아웃' : 'Layout');
+      const winPart = layout ? ` · ${layoutLabel} \`${layout}\`` : '';
+      mdLines.push(
+        `- **${ko ? '화면 위치' : 'Screen Position'}:** ${ko ? '디스플레이' : 'Display'} \`${sc.displayBounds.width}x${sc.displayBounds.height}\` (${ko ? '배율 ' : ''}${sc.scaleFactor}x)${winPart} · ${ko ? '선택 영역' : 'Selection'} \`${formatSelection(sc)}\``
+      );
     } else if (c.domGeometry) {
       const g = c.domGeometry;
       const r = g.documentRect;
@@ -307,24 +336,20 @@ export function buildExportBundle(
     mdLines.push('');
   }
 
-  let reviewMd = mdLines.join('\n');
-  if (excludeAbsolutePaths) {
-    reviewMd = sanitizeTextPaths(reviewMd, pathCtx);
-  }
+  const reviewMd = sanitizeTextPaths(mdLines.join('\n'), pathCtx);
 
   const jsonPayload = {
     schemaVersion: '1.0.0',
     exportedAt,
     language,
     privacy: {
-      absolutePathsExcluded: excludeAbsolutePaths
+      absolutePathsExcluded: true
     },
     document: {
       title: session.title,
       fileName: session.fileName,
       relativePath: relPath,
-      ...(excludeAbsolutePaths ? {} : { canonicalPath: session.canonicalPath }),
-      pageUrl: session.pageUrl && excludeAbsolutePaths ? sanitizeTextPaths(session.pageUrl, pathCtx) : session.pageUrl,
+      pageUrl,
       contentHash: session.contentHash
     },
     comments: includedComments.map((c) => ({
@@ -333,27 +358,11 @@ export function buildExportBundle(
       captureSource: c.captureSource,
       targetType: c.targetType,
       status: c.status,
-      tag: c.tag ?? null,
-      body: excludeAbsolutePaths ? sanitizeTextPaths(c.body, pathCtx) : c.body,
+      body: c.body,
       sectionContext: c.sectionContext ?? null,
-      elementAnchor: c.elementAnchor
-        ? {
-            ...c.elementAnchor,
-            outerHtmlSnippet: excludeAbsolutePaths
-              ? sanitizeTextPaths(c.elementAnchor.outerHtmlSnippet, pathCtx)
-              : c.elementAnchor.outerHtmlSnippet
-          }
-        : null,
+      elementAnchor: c.elementAnchor ?? null,
       domGeometry: c.domGeometry ?? null,
-      screenContext: c.screenContext
-        ? {
-            ...c.screenContext,
-            windowTitleHint:
-              c.screenContext.windowTitleHint && excludeAbsolutePaths
-                ? sanitizeTextPaths(c.screenContext.windowTitleHint, pathCtx)
-                : c.screenContext.windowTitleHint ?? null
-          }
-        : null,
+      screenContext: c.screenContext ?? null,
       capture: imageRelativePaths[c.id]
         ? {
             relativeFile: imageRelativePaths[c.id],
@@ -371,10 +380,12 @@ export function buildExportBundle(
     }))
   };
 
-  let reviewJson = JSON.stringify(jsonPayload, null, 2);
-  if (excludeAbsolutePaths) {
-    reviewJson = sanitizeTextPaths(reviewJson, pathCtx);
-  }
+  // Sanitize each value before encoding, so decoded filenames cannot break JSON escaping.
+  const reviewJson = JSON.stringify(
+    jsonPayload,
+    (_key, value) => typeof value === 'string' ? sanitizeTextPaths(value, pathCtx) : value,
+    2
+  );
 
   return {
     reviewMd,

@@ -78,6 +78,8 @@ export function stringSimilarity(a: string, b: string): number {
 
 function sectionMatches(a: SectionContext | null | undefined, b: SectionContext | null | undefined): boolean {
   if (!a || !b) return false;
+  // Untitled documents have nothing else to compare, but both anchors still sit outside any section.
+  if (a.kind === 'document' && b.kind === 'document') return true;
   if (a.identifier && b.identifier) {
     return a.identifier === b.identifier;
   }
@@ -264,7 +266,7 @@ export function resolveReanchor(
 }
 
 /* =========================================================
-   Browser DOM Helpers (Used by Extension DOM Booster)
+   Browser DOM Helpers (Used by the HTML viewer and the extension)
    ========================================================= */
 
 export function inferSectionFromElement(el: Element): SectionContext {
@@ -326,7 +328,7 @@ export function buildCssPath(el: Element, stopAt?: Element | null): string {
   while (cur && cur.nodeType === 1 && cur !== stopAt) {
     const tag = cur.tagName.toLowerCase();
     if (isStableId(cur.id)) {
-      parts.unshift(`${tag}#${cur.id}`);
+      parts.unshift(`${tag}#${CSS.escape(cur.id)}`);
       break;
     }
     const parent: Element | null = cur.parentElement;
@@ -337,7 +339,8 @@ export function buildCssPath(el: Element, stopAt?: Element | null): string {
     const sameTagSiblings = Array.from(parent.children).filter((c) => c.tagName === cur!.tagName);
     const nth = sameTagSiblings.length > 1 ? `:nth-of-type(${sameTagSiblings.indexOf(cur) + 1})` : '';
     const stableClasses = Array.from(cur.classList)
-      .filter((c) => c.length < 32 && !/^(active|hover|focus|selected|open|is-|has-)/.test(c))
+      // Utility classes such as "md:w-1/2" would make the path an invalid selector.
+      .filter((c) => c.length < 32 && /^[a-z_][\w-]*$/i.test(c) && !/^(active|hover|focus|selected|open|is-|has-)/.test(c))
       .slice(0, 2);
     const classSuffix = stableClasses.length > 0 ? `.${stableClasses.join('.')}` : '';
     parts.unshift(`${tag}${classSuffix}${nth}`);
@@ -346,8 +349,12 @@ export function buildCssPath(el: Element, stopAt?: Element | null): string {
   return parts.join(' > ');
 }
 
+function elementText(el: Element): string {
+  return normalizeWhitespace(el.textContent || '').slice(0, 160);
+}
+
 export function extractTextQuote(el: Element, scopeRoot?: Element | null): TextQuoteSelector | null {
-  const exact = normalizeWhitespace(el.textContent || '').slice(0, 160);
+  const exact = elementText(el);
   if (!exact) return null;
   const container = scopeRoot || el.closest('section, article, main') || el.parentElement;
   if (!container) {
@@ -391,4 +398,67 @@ export function buildElementAnchor(el: Element): ElementAnchor {
     textQuote,
     outerHtmlSnippet
   };
+}
+
+function queryPath(cssPath: string, doc: Document): Element[] {
+  try {
+    return Array.from(doc.querySelectorAll(cssPath));
+  } catch {
+    return [];
+  }
+}
+
+/** Skips elements that share no ID, attribute, path or text with the anchor, since they cannot reach the threshold. */
+export function collectReanchorCandidates(
+  anchor: ElementAnchor,
+  doc: Document = document
+): { candidate: ReanchorCandidate; el: Element }[] {
+  const byPath = new Set(queryPath(anchor.cssPath, doc));
+  const attrs = Object.entries(anchor.stableAttributes);
+  return Array.from(doc.querySelectorAll(anchor.tagName))
+    .filter((el) =>
+      byPath.has(el) ||
+      (anchor.stableId !== null && el.id === anchor.stableId) ||
+      attrs.some(([name, value]) => el.getAttribute(name)?.trim().slice(0, 120) === value) ||
+      (anchor.textQuote !== null && elementText(el) === anchor.textQuote.exact)
+    )
+    .map((el, idx) => {
+      const { stableId, stableAttributes, cssPath, sectionRelativeCssPath, tagName, textQuote } = buildElementAnchor(el);
+      return {
+        el,
+        candidate: {
+          candidateId: `cand_${idx}`,
+          sectionContext: inferSectionFromElement(el),
+          stableId,
+          stableAttributes,
+          cssPath,
+          sectionRelativeCssPath,
+          tagName,
+          textQuote,
+          sectionRelativeRect: null
+        }
+      };
+    });
+}
+
+/**
+ * Finds a commented element in the current page, or returns null rather than guess.
+ * Pass sameDocument when the file has not changed since the comment was written.
+ */
+export function locateAnchoredElement(
+  stored: { sectionContext: SectionContext | null; elementAnchor: ElementAnchor },
+  sameDocument: boolean,
+  doc: Document = document
+): Element | null {
+  const anchor = stored.elementAnchor;
+  const matches = queryPath(anchor.cssPath, doc);
+  const only = matches.length === 1 ? matches[0] : null;
+  if (only && (only === doc.body || only === doc.documentElement)) return only;
+  if (only && sameDocument && anchor.textQuote && elementText(only) === anchor.textQuote.exact) return only;
+  // Images, icons and empty boxes have no text to score, so require identical markup at the same path.
+  if (only && !anchor.textQuote && buildElementAnchor(only).outerHtmlSnippet === anchor.outerHtmlSnippet) return only;
+
+  const pool = collectReanchorCandidates(anchor, doc);
+  const result = resolveReanchor(stored, pool.map((p) => p.candidate));
+  return pool.find((p) => p.candidate.candidateId === result.matchedCandidateId)?.el ?? null;
 }

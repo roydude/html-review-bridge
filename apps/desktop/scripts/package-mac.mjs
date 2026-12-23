@@ -38,7 +38,7 @@ writeFileSync(
     {
       name: 'html-review-bridge',
       productName: 'HTML Review Bridge',
-      version: '1.1.3',
+      version: '1.1.4',
       type: 'module',
       main: './dist/main/index.js'
     },
@@ -165,8 +165,25 @@ setPlist('CFBundleName', 'HTML Review Bridge');
 setPlist('CFBundleDisplayName', 'HTML Review Bridge');
 setPlist('CFBundleIdentifier', 'com.htmlreviewbridge.app');
 setPlist('CFBundleIconFile', 'icon.icns');
-setPlist('CFBundleShortVersionString', '1.1.3');
+setPlist('CFBundleShortVersionString', '1.1.4');
+setPlist('NSAppleEventsUsageDescription', 'HTML Review Bridge reads the active browser tab title and URL when you capture a review area.');
 setPlist('NSScreenCaptureUsageDescription', 'HTML Review Bridge needs Screen Recording permission to capture selected review areas and run offline local OCR.');
+
+// List the app under Finder's "Open With" for HTML files without competing to be the default app.
+execFileSync('plutil', [
+  '-replace',
+  'CFBundleDocumentTypes',
+  '-json',
+  JSON.stringify([
+    {
+      CFBundleTypeName: 'HTML Document',
+      CFBundleTypeRole: 'Viewer',
+      LSHandlerRank: 'Alternate',
+      LSItemContentTypes: ['public.html']
+    }
+  ]),
+  plist
+]);
 
 // Rename helper app bundles, executables, and bundle identifiers to match HTML Review Bridge
 const helperSpecs = [

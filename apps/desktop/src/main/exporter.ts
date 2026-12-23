@@ -1,5 +1,5 @@
-import archiver from 'archiver';
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   buildExportBundle,
@@ -23,10 +23,11 @@ export interface SingleItemExportResult {
   imagePath: string | null;
 }
 
-export interface ZipExportResult {
-  zipPath: string;
-  includedCommentCount: number;
-  includedCommentIds: string[];
+/** Keep local clipboard references usable without exposing a username or volume prefix. */
+export function clipboardPath(filePath: string): string {
+  const relative = path.relative(os.homedir(), filePath);
+  if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return path.basename(filePath);
+  return `~/${relative.split(path.sep).join('/')}`;
 }
 
 function safeSlug(input: string): string {
@@ -134,7 +135,6 @@ export function exportSingleCommentForCopy(
   store: ReviewStore,
   sessionId: string,
   comment: CommentRecord,
-  excludeAbsolutePaths = true,
   graceMs = 5 * 60 * 1000
 ): SingleItemExportResult {
   const session = store.listSessions().find((s) => s.id === sessionId);
@@ -159,8 +159,7 @@ export function exportSingleCommentForCopy(
   const markdown = generateSingleCommentMarkdown(
     session,
     comment,
-    excludeAbsolutePaths,
-    imagePath,
+    imagePath && clipboardPath(imagePath),
     store.getSettings().language
   );
   writeFileSync(path.join(outputDir, 'review.md'), markdown, 'utf8');
@@ -177,64 +176,5 @@ export function exportSingleCommentForCopy(
     outputDir,
     markdown,
     imagePath
-  };
-}
-
-export async function exportBundleToZip(
-  store: ReviewStore,
-  sessionId: string,
-  zipFilePath: string,
-  options: ExportOptions = {}
-): Promise<ZipExportResult> {
-  const session = store.listSessions().find((s) => s.id === sessionId);
-  if (!session) throw new Error(`Session not found: ${sessionId}`);
-
-  const comments = store.getComments(sessionId);
-  const effectiveOptions: ExportOptions = {
-    language: store.getSettings().language,
-    ...options
-  };
-  const bundle = buildExportBundle(session, comments, effectiveOptions);
-  mkdirSync(path.dirname(zipFilePath), { recursive: true });
-
-  await new Promise<void>((resolve, reject) => {
-    const output = createWriteStream(zipFilePath);
-    const archive = archiver('zip', { zlib: { level: 6 } });
-
-    output.on('close', () => resolve());
-    archive.on('error', (err) => reject(err));
-    archive.pipe(output);
-
-    archive.append(bundle.reviewMd, { name: 'review.md' });
-    archive.append(bundle.reviewJson, { name: 'review.json' });
-
-    for (const comment of bundle.includedComments) {
-      const relImg = bundle.imageRelativePaths[comment.id];
-      if (relImg && comment.capture) {
-        const src = store.resolveCapturePath(sessionId, comment.capture.contextPngPath);
-        if (existsSync(src)) {
-          archive.file(src, { name: relImg });
-        }
-      }
-      const refRels = bundle.attachmentRelativePaths?.[comment.id];
-      if (refRels && comment.attachments) {
-        comment.attachments.forEach((att, idx) => {
-          const relAtt = refRels[idx];
-          if (!relAtt) return;
-          const src = store.resolveCapturePath(sessionId, att.contextPngPath);
-          if (existsSync(src)) {
-            archive.file(src, { name: relAtt });
-          }
-        });
-      }
-    }
-
-    void archive.finalize();
-  });
-
-  return {
-    zipPath: zipFilePath,
-    includedCommentCount: bundle.includedComments.length,
-    includedCommentIds: bundle.includedComments.map((c) => c.id)
   };
 }

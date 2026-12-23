@@ -25,7 +25,7 @@
 | `id` | `string (UUID)` | 검토 세션 고유 ID |
 | `title` | `string` | 세션 표시명 (연결된 파일명 또는 자동 생성 `"화면 검토 2026-12-05 10:15"`) |
 | `targetKind` | `'local_html' \| 'web_url' \| 'screen_only'` | 검토 대상 유형 |
-| `canonicalPath` | `string \| null` | 로컬 HTML 절대 경로 (**내부 전용, 기본 내보내기 제외**; macOS NFD/NFC·Windows 대소문자 정규화) |
+| `canonicalPath` | `string \| null` | 로컬 HTML 절대 경로 (**내부 전용, 내보내기에서 항상 제외**; macOS NFD/NFC·Windows 대소문자 정규화) |
 | `fileName` | `string \| null` | 파일명 (예: `2026 상반기 채용 보고서.html`) |
 | `projectRootPath` | `string \| null` | 추론(상위 `.git`/`package.json`) 또는 사용자 지정 프로젝트 루트 (**내부 전용**) |
 | `relativePath` | `string \| null` | 프로젝트 기준 상대 경로 (예: `reports/2026 상반기 채용 보고서.html`) |
@@ -48,7 +48,6 @@ interface CommentRecord {
   captureSource: 'screen_overlay' | 'dom_booster';
   targetType: 'element' | 'area' | 'pin';
   status: 'open' | 'resolved' | 'needs_reconfirm' | 'dismissed';
-  tag?: 'copy' | 'layout' | 'data' | 'question' | null;
   body: string;                                   // 사용자 코멘트 본문
   documentHashAtCreation: string | null;          // 작성 시점 HTML SHA-256
 
@@ -161,11 +160,11 @@ interface ElementAnchor {
 
 ### 5.3 DOM 뷰포트·좌표 (`DomViewportGeometry`)
 - `documentRect`: 문서 기준 CSS px 좌표
-- `sectionRelativeRect`: 섹션 기준 상대 좌표 + `0.0~1.0` 정규화 비율
+- `sectionRelativeRect`: 섹션 기준 상대 좌표 + `0.0~1.0` 정규화 비율 (검토 창의 영역 코멘트는 앵커 요소 기준)
 - `viewport`: `{ width, height, scrollX, scrollY, zoomFactor, devicePixelRatio }`
 
 ### 5.4 보수적 재매칭(Re-anchoring) 알고리즘
-문서 새로고침·수정 후 기존 `dom_booster` 코멘트를 재검증한다:
+문서 새로고침·수정 후 기존 `dom_booster` 코멘트(검토 창과 확장에서 남긴 코멘트)를 재검증한다:
 
 1. **문서 해시 동일:** `stableId` / `cssPath`로 노드를 찾고 `exact` 텍스트와 섹션 일치 확인 → 실시간 `getBoundingClientRect()`로 핀 갱신 (스크롤·확대 변화 완벽 추종).
 2. **문서 해시 변경:**
@@ -194,7 +193,7 @@ interface ElementAnchor {
 
 ## 7. 내보내기 포맷 정식 스펙
 
-### 7.1 검토 묶음 구조 (폴더 / ZIP)
+### 7.1 검토 묶음 구조 (폴더)
 ```text
 review-bundle-2026-상반기-채용-보고서-20261205-1015/
 ├── review.md                 # AI 에이전트·사람 모두 바로 읽는 Markdown 요약
@@ -220,7 +219,7 @@ review-bundle-2026-상반기-채용-보고서-20261205-1015/
 
 ---
 
-## #1 [DOM 요소 · 문구] 슬라이드 2 — "2. 채용 퍼널 전환율"
+## #1 [DOM 요소] 슬라이드 2 — "2. 채용 퍼널 전환율"
 
 - **코멘트:** 수치 단위 '명'을 '건'으로 통일하고 보조 설명을 한 단계 키워주세요.
 - **대상 요소:** `<p class="metric-value">` (`전년 대비 +12% (142명)`)
@@ -232,7 +231,7 @@ review-bundle-2026-상반기-채용-보고서-20261205-1015/
 
 ---
 
-## #2 [화면 캡처 · 레이아웃] 영역 주석 (DOM 미수집)
+## #2 [화면 캡처] 영역 주석 (DOM 미수집)
 
 - **코멘트:** 차트 범례가 상단 막대 레이블과 겹칩니다. 범례를 차트 하단으로 이동해 주세요.
 - **영역 내 인식 텍스트 (로컬 OCR):** `직군별 지원 추이 / 개발 / 디자인 / PM`

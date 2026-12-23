@@ -151,6 +151,22 @@ describe('conservative re-anchoring (non-silent mis-anchoring guarantee)', () =>
     expect(res.reason).toBe('ambiguous_multiple_candidates');
   });
 
+  it('treats untitled documents as one section, without lowering the bar for ambiguous text', () => {
+    const untitled: SectionContext = { kind: 'document', identifier: null, title: null, index: null, urlHash: null };
+    const anchor: ElementAnchor = {
+      stableId: null, stableAttributes: {}, cssPath: 'html > body > p:nth-of-type(1)', sectionRelativeCssPath: null,
+      tagName: 'p', classList: [], textQuote: { exact: 'Total 142', prefix: 'Summary', suffix: 'Details' }, outerHtmlSnippet: '<p>Total 142</p>'
+    };
+    const candidate = (candidateId: string, cssPath: string): ReanchorCandidate => ({
+      candidateId, sectionContext: untitled, stableId: null, stableAttributes: {}, cssPath,
+      sectionRelativeCssPath: null, tagName: 'p', textQuote: anchor.textQuote, sectionRelativeRect: null
+    });
+    const same = candidate('same', anchor.cssPath);
+    expect(resolveReanchor({ sectionContext: untitled, elementAnchor: anchor }, [same]).matchedCandidateId).toBe('same');
+    const moved = [candidate('a', 'html > body > p:nth-of-type(2)'), candidate('b', 'html > body > p:nth-of-type(3)')];
+    expect(resolveReanchor({ sectionContext: untitled, elementAnchor: anchor }, moved).status).toBe('needs_reconfirm');
+  });
+
   it('marks needs_reconfirm when target text and structure changed substantially', () => {
     const mutatedCandidate: ReanchorCandidate[] = [
       {
@@ -196,7 +212,6 @@ describe('unified Markdown + JSON export bundle', () => {
       captureSource: 'dom_booster',
       targetType: 'element',
       status: 'open',
-      tag: 'copy',
       body: "수치 단위 '명'을 '팀'으로 변경해 주세요.",
       documentHashAtCreation: session.contentHash,
       sectionContext: { kind: 'section', identifier: '#section-summary', title: '1. 핵심 운영 지표', index: 0, urlHash: null },
@@ -226,7 +241,6 @@ describe('unified Markdown + JSON export bundle', () => {
       captureSource: 'screen_overlay',
       targetType: 'area',
       status: 'open',
-      tag: 'layout',
       body: '차트 우측 상단 범례가 막대와 겹칩니다. 하단으로 이동해 주세요.',
       documentHashAtCreation: session.contentHash,
       screenContext: {
@@ -246,29 +260,33 @@ describe('unified Markdown + JSON export bundle', () => {
   ];
 
   it('exports both DOM and screen overlay comments in English by default and supports Korean switching while excluding absolute paths', () => {
-    const enBundle = buildExportBundle(session, comments, { excludeAbsolutePaths: true });
+    const enBundle = buildExportBundle(session, comments);
     expect(enBundle.includedComments).toHaveLength(2);
     expect(enBundle.reviewMd).toContain('# HTML Review Request:');
     expect(enBundle.reviewMd).toContain('fixtures/보고서 샘플/2026 상반기 가상 운영 보고서.html');
-    expect(enBundle.reviewMd).toContain('DOM Element · Copy');
-    expect(enBundle.reviewMd).toContain('Screen Capture · Layout');
+    expect(enBundle.reviewMd).toContain('## #1 [DOM Element] ');
+    expect(enBundle.reviewMd).toContain('## #2 [Screen Capture] ');
+
+    // Comments saved by earlier versions may still carry the removed category field.
+    const legacy = comments.map((c) => ({ ...c, tag: 'layout' }));
+    expect(buildExportBundle(session, legacy).reviewJson).not.toContain('"tag"');
     expect(enBundle.reviewMd).toContain('목표 기준선 (범례 겹침)');
     expect(enBundle.reviewMd).toContain('images/comment-01.png');
     expect(enBundle.reviewMd).toContain('images/comment-02.png');
     expect(enBundle.reviewMd).not.toContain('/Users/alice');
     expect(enBundle.reviewJson).not.toContain('/Users/alice');
 
-    const koBundle = buildExportBundle(session, comments, { excludeAbsolutePaths: true, language: 'ko' });
+    const koBundle = buildExportBundle(session, comments, { language: 'ko' });
     expect(koBundle.reviewMd).toContain('# HTML 검토 요청:');
-    expect(koBundle.reviewMd).toContain('DOM 요소 · 문구');
-    expect(koBundle.reviewMd).toContain('화면 캡처 · 레이아웃');
+    expect(koBundle.reviewMd).toContain('## #1 [DOM 요소] ');
+    expect(koBundle.reviewMd).toContain('## #2 [화면 캡처] ');
 
-    const singleEn = generateSingleCommentMarkdown(session, comments[0], true);
+    const singleEn = generateSingleCommentMarkdown(session, comments[0]);
     expect(singleEn).toContain('[HTML Element Reference]');
     expect(singleEn).toContain('data-testid="kpi-active-teams"');
     expect(singleEn).not.toContain('/Users/alice');
 
-    const singleKo = generateSingleCommentMarkdown(session, comments[0], true, null, 'ko');
+    const singleKo = generateSingleCommentMarkdown(session, comments[0], null, 'ko');
     expect(singleKo).toContain('[HTML 요소 참조]');
   });
 
@@ -284,7 +302,6 @@ describe('unified Markdown + JSON export bundle', () => {
       }
     ];
     const bundle = buildExportBundle(session, withSentAndBounds, {
-      excludeAbsolutePaths: true,
       customNote: 'Keep existing color tokens and verify at 1280px width'
     });
     expect(bundle.includedComments).toHaveLength(1);
@@ -292,5 +309,96 @@ describe('unified Markdown + JSON export bundle', () => {
     expect(bundle.reviewMd).toContain('Additional Instructions:');
     expect(bundle.reviewMd).toContain('Keep existing color tokens');
     expect(bundle.reviewMd).toContain('Window `1280x840`');
+  });
+
+  const screenSession: ReviewSession = {
+    ...session, title: 'Acme Review', targetKind: 'screen_only', canonicalPath: null,
+    projectRootPath: null, relativePath: null, fileName: null, pageUrl: null, contentHash: null
+  };
+  const screen = comments[1].screenContext!;
+
+  it('exports all numbered areas and keeps a single area concise, with or without OCR', () => {
+    const selectionRects = [screen.selectionRect, { x: 710, y: 390, width: 45, height: 12 }];
+    const highlightNormalizedRects = [screen.highlightNormalizedRect, { x: 0.23, y: 0.22, width: 0.09, height: 0.04 }];
+    const multi = {
+      ...comments[1],
+      screenContext: { ...screen, selectionRects, highlightNormalizedRects, ocr: null }
+    };
+    const { reviewMd, reviewJson } = buildExportBundle(session, [multi]);
+    for (const md of [reviewMd, generateSingleCommentMarkdown(session, multi)]) {
+      expect(md).toContain('#1 (680, 410, 320x110) · #2 (710, 390, 45x12)');
+      expect(md).not.toContain('OCR');
+    }
+    expect(JSON.parse(reviewJson).comments[0].screenContext).toMatchObject({
+      selectionRect: screen.selectionRect, highlightNormalizedRect: screen.highlightNormalizedRect,
+      selectionRects, highlightNormalizedRects
+    });
+    for (const md of [buildExportBundle(session, [comments[1]]).reviewMd, generateSingleCommentMarkdown(session, comments[1])]) {
+      expect(md).toContain('(680, 410, 320x110)');
+      expect(md).not.toContain('#1 (680');
+      expect(md).toContain(screen.ocr!.text);
+    }
+  });
+
+  it('uses only included captures for the header and strips credentials, queries and fragments in both languages', () => {
+    const web = {
+      ...comments[1],
+      screenContext: {
+        ...screen,
+        pageUrl: 'http://tester:secret@localhost:5173/cart?token=secret#secret',
+        windowTitleHint: 'Acme Cart — http://localhost:5173/cart?token=secret',
+        windowBounds: { x: 0, y: 0, width: 390, height: 844 },
+        layoutHint: '390x844 · Mobile',
+        ocr: { text: '', engine: 'none' as const, confidence: null }
+      }
+    };
+    const other = { ...comments[1], number: 1, id: 'other', screenContext: { ...screen, pageUrl: 'https://acme.test/other' } };
+    for (const language of ['en', 'ko'] as const) {
+      const bundle = buildExportBundle(screenSession, [other, web], { language, selectedCommentIds: [web.id] });
+      const copy = generateSingleCommentMarkdown(screenSession, web, null, language);
+      for (const output of [...bundle.reviewMd.split('---'), bundle.reviewJson, copy]) {
+        expect(output).toContain('http://localhost:5173/cart');
+        expect(output).toContain('Acme Cart');
+        expect(output).toContain('390x844 · Mobile');
+        expect(output).not.toMatch(/untitled\.html|secret|tester|token|other|SHA-256|OCR/);
+      }
+      expect(JSON.parse(bundle.reviewJson).document.relativePath).toBeNull();
+    }
+    expect(web.screenContext.pageUrl).toContain('secret');
+  });
+
+  it('keeps linked document identity, per-capture paths and valid JSON without absolute prefixes', () => {
+    const local = {
+      ...comments[1],
+      screenContext: {
+        ...screen,
+        pageUrl: 'file:///Users/alice/projects/hrb/fixtures/acme%20cart.html?token=secret',
+        windowTitleHint: 'Editor — /private/tmp/acme-web/acme cart.html',
+        ocr: { ...screen.ocr!, text: 'file:///tmp/acme-web/test%22file.html' }
+      }
+    };
+    const bundle = buildExportBundle(session, [local]);
+    expect(bundle.reviewMd).toContain(session.relativePath);
+    expect(bundle.reviewMd).toContain(session.contentHash!.slice(0, 12));
+    const copy = generateSingleCommentMarkdown(session, local, '/Users/alice/exports/comment.png');
+    expect(copy).toContain('comment.png');
+    for (const output of [bundle.reviewMd, bundle.reviewJson, copy]) {
+      expect(output).toContain('fixtures/acme cart.html');
+      expect(output).not.toMatch(/file:\/\/|\/Users|\/private|\/tmp|secret/);
+    }
+    expect(JSON.parse(bundle.reviewJson).comments[0].screenContext.ocr.text).toBe('test"file.html');
+  });
+
+  it('falls back to non-browser window context when no page URL is available', () => {
+    const editor = {
+      ...comments[1],
+      screenContext: { ...screen, windowTitleHint: 'Acme Editor', layoutHint: '1440x900 · Desktop' }
+    };
+    const bundle = buildExportBundle(screenSession, [editor]);
+    for (const md of bundle.reviewMd.split('---')) {
+      expect(md).toContain('Acme Editor');
+      expect(md).toContain('1440x900 · Desktop');
+      expect(md).not.toContain('untitled.html');
+    }
   });
 });

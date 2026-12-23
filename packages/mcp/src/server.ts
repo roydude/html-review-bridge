@@ -11,7 +11,7 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
 
   const server = new McpServer({
     name: 'html-review-bridge',
-    version: '1.1.3'
+    version: '1.1.4'
   });
 
   server.tool(
@@ -48,7 +48,6 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
       }
 
       const bundle = buildExportBundle(found.session, found.comments, {
-        excludeAbsolutePaths: true,
         includeSent,
         includeResolved
       });

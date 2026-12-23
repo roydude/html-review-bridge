@@ -105,3 +105,31 @@ export function sanitizeTextPaths(
 
   return out;
 }
+
+/** Do not retain credentials, query parameters or fragments from captured browser tabs. */
+export function sanitizePageUrl(input?: string | null): string | null {
+  if (!input) return null;
+  try {
+    const url = new URL(input);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.origin + url.pathname;
+  } catch {
+    return null;
+  }
+}
+
+/** A browser or editor may show a URL or an absolute file path in its title. */
+export function sanitizeWindowTitle(input?: string | null): string | null {
+  if (!input) return null;
+  const title = input.replace(/[\r\n]+/g, ' ').trim();
+  const withoutUrls = title.replace(/(?:https?|file):\/\/[^\s<>"]+/gi, (source) => {
+    const local = fileUrlToLocalPath(source);
+    if (local) return local.split(/[\\/]/).pop() || '<local-file>';
+    return sanitizePageUrl(source) || '<url>';
+  });
+  // Preserve the app name and filename when editors use e.g. "Editor — /path/to/my file".
+  return withoutUrls.replace(
+    /(^|[\s"'(<])(?:\/|[a-z]:[\\/]|\\\\|~\/)(?=\S).+?(?=\s[—–|-]\s|$)/gi,
+    (source, separator) => separator + (source.split(/[\\/]/).pop() || '<local-file>')
+  ) || null;
+}

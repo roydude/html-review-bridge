@@ -2,6 +2,33 @@
 
 All notable changes to **HTML Review Bridge** are documented in this file.
 
+## [v1.1.4] - 2026-12-23
+
+A review window for local HTML files, launch at login, faster screen comments with multiple capture areas, and a simpler delivery panel.
+
+### Highlights
+
+- **HTML Review Window:** Open a local HTML file in the app, then click an element or drag an area to comment on it. Numbered pins stay on the commented element, and the page reloads by itself when an agent edits the file. It needs neither the browser extension nor the Screen Recording permission.
+- **Ways to Open a File:** Drop an HTML file on the floating bar or menu bar icon, use **Open HTML**, or choose the app from **Open With** in Finder. Your default browser does not change.
+- **Verify on the Page:** Comments that were sent show amber pins. Open one to compare the fix and mark it verified.
+
+### Improvements & Fixes
+
+- **Launch at Login:** The app now starts automatically after you restart your computer and sign in, with an On/Off control in Settings. The choice is kept across app updates, and an item turned off in macOS Login Items or Windows Startup Apps stays off.
+- **Faster Screen Comments:** Comments are saved and the overlay closes before OCR runs. Recognized text is added to the capture afterwards.
+- **Multiple Capture Areas:** One comment can include several numbered areas, shown in the drawer, lightbox, and exported Markdown and JSON.
+- **Page Context:** On macOS, captures look up the active browser tab when available and link existing local HTML files. Credentials, query strings, fragments, and absolute home paths are always removed.
+- **macOS Screen Recording Registration:** The app registers itself in the Screen Recording list before System Settings opens, so it appears there right after Reset & Re-grant.
+- **Orca Target Selector:** Replaced the native select, which could fail to open inside the floating HUD, with a custom dropdown that supports keyboard navigation. Agents now show their logo and a chat or terminal icon.
+- **Delivery Without Orca:** The panel starts on **Copy & Save** when no Orca agent is available.
+- **More Reliable Re-matching:** The review window and the browser extension share one matching engine, which now handles utility class names and long documents.
+
+### Removed
+
+- **Comment Categories:** The Copy, Layout, Data, and Question buttons, and the `tag` field in `review.json` and MCP responses.
+- **Delivery Options:** One-click Claude Code delivery, ZIP export, and the after-delivery choice. Sent comments always move to Verify. Folder export and Copy All remain.
+- **Absolute Path Checkbox:** Exports always leave out absolute paths.
+
 ## [v1.1.3] - 2026-12-16
 
 Reliability and onboarding release adding macOS Screen Recording permission recovery, a lightweight telemetry-free update checker, and clearer installation docs.

@@ -1,13 +1,16 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
-import { BrowserWindow, desktopCapturer, nativeImage, screen, systemPreferences } from 'electron';
+import { BrowserWindow, desktopCapturer, screen, systemPreferences } from 'electron';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { Rect } from '@html-review-bridge/core';
+import { sanitizeWindowTitle, type Rect } from '@html-review-bridge/core';
+import { readActiveTab, type CapturedPage } from './capture-context.js';
 
 const execFileAsync = promisify(execFile);
 
 export interface ActiveSnapshot {
+  thumbnail: Electron.NativeImage | null;
+  page: CapturedPage;
   displayId: number;
   displayBounds: Rect;
   scaleFactor: number;
@@ -16,6 +19,10 @@ export interface ActiveSnapshot {
   imageHeight: number;
   windowTitleHint?: string | null;
   windowBounds?: Rect | null;
+}
+
+export function rendererSnapshot({ thumbnail, page, ...payload }: ActiveSnapshot) {
+  return payload;
 }
 
 function parseWindowInfoLine(raw: string): { title: string | null; bounds: Rect | null } {
@@ -46,7 +53,7 @@ async function getFrontmostWindowInfo(cursorX: number, cursorY: number): Promise
   if (bundledHelper && existsSync(bundledHelper)) {
     try {
       const { stdout } = await execFileAsync(bundledHelper, [String(Math.round(cursorX)), String(Math.round(cursorY))], {
-        timeout: 300
+        timeout: 100
       });
       const parsed = parseWindowInfoLine(stdout);
       if (parsed.bounds || parsed.title) return parsed;
@@ -64,11 +71,11 @@ async function getFrontmostWindowInfo(cursorX: number, cursorY: number): Promise
       'set winTitle to name of w',
       'set pos to position of w',
       'set sz to size of w',
-      'return (item 1 of pos) & "," & (item 2 of pos) & "," & (item 1 of sz) & "," & (item 2 of sz) & "|" & appName & " — " & winTitle',
+      'return ((item 1 of pos) as text) & "," & (item 2 of pos) & "," & (item 1 of sz) & "," & (item 2 of sz) & "|" & appName & " — " & winTitle',
       'end if',
       'end tell'
     ].join('\n');
-    const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 350 });
+    const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 130, killSignal: 'SIGKILL' });
     return parseWindowInfoLine(stdout);
   } catch {
     return { title: null, bounds: null };
@@ -123,12 +130,35 @@ function resolveCurrentMacAppBundlePath(): string | null {
   return null;
 }
 
+export const REQUEST_SCREEN_PERMISSION_ARG = '--request-screen-permission';
+
+/**
+ * Triggers a lightweight 1x1 screen capture probe so macOS registers the current
+ * app binary in System Settings -> Privacy & Security -> Screen & System Audio Recording
+ * (and displays the native authorization prompt if status is not-determined).
+ */
+export async function requestScreenPermissionRegistration(): Promise<void> {
+  if (process.platform !== 'darwin') return;
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 1, height: 1 }
+    });
+    if (sources.some((s) => s.thumbnail.getSize().width > 0 && s.thumbnail.getSize().height > 0)) {
+      lastScreenCaptureSucceeded = true;
+    }
+  } catch {
+    // Expected when macOS denies or presents the native Screen Recording prompt
+  }
+}
+
 /**
  * Safely resets stale macOS TCC ScreenCapture approval AFTER the current app exits.
  * Running `tccutil reset ScreenCapture <bundleId>` while the app itself is still alive
  * causes macOS `tccd` to SIGKILL the Electron Renderer process (leaving a blank white window).
- * Spawning a detached helper that waits for exit -> runs tccutil -> opens System Settings ->
- * relaunches the app avoids the white screen completely.
+ * Spawning a detached helper that waits for exit -> runs tccutil -> relaunches the app with
+ * `--request-screen-permission` ensures the relaunched binary probes Screen Recording first
+ * (re-registering itself in System Settings) before opening Privacy & Security.
  */
 export async function scheduleDetachedPermissionResetAndRelaunch(): Promise<{
   scheduled: boolean;
@@ -146,10 +176,10 @@ export async function scheduleDetachedPermissionResetAndRelaunch(): Promise<{
     'sleep 0.5',
     '/usr/bin/tccutil reset ScreenCapture "$1" >/dev/null 2>&1 || true',
     'sleep 0.25',
-    '/usr/bin/open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" >/dev/null 2>&1 || true',
     'if [ -n "$2" ] && [ -d "$2" ]; then',
-    '  sleep 0.35',
-    '  /usr/bin/open -a "$2" >/dev/null 2>&1 || true',
+    `  /usr/bin/open -a "$2" --args ${REQUEST_SCREEN_PERMISSION_ARG} >/dev/null 2>&1 || true`,
+    'else',
+    '  /usr/bin/open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" >/dev/null 2>&1 || true',
     'fi'
   ].join('\n');
 
@@ -167,120 +197,51 @@ export async function captureActiveDisplaySnapshot(): Promise<ActiveSnapshot> {
   const display = screen.getDisplayNearestPoint(cursor);
   const { width, height } = display.size;
   const scaleFactor = display.scaleFactor || 1;
+  const page: CapturedPage = {};
+  const started = performance.now();
   const frontWinPromise = getFrontmostWindowInfo(cursor.x, cursor.y);
+  // Scope late Automation results to this snapshot. Neither drawing nor saving awaits them.
+  const tabPromise = BrowserWindow.getFocusedWindow()
+    ? frontWinPromise.then(({ title }) => {
+        const elapsed = Math.ceil(performance.now() - started);
+        return readActiveTab(title?.split(' — ')[0], elapsed);
+      })
+    : readActiveTab();
+  void tabPromise.then((tab) => {
+    const bounds = tab.bounds;
+    if (bounds && (bounds.x >= display.bounds.x + width || bounds.x + bounds.width <= display.bounds.x ||
+        bounds.y >= display.bounds.y + height || bounds.y + bounds.height <= display.bounds.y)) return;
+    Object.assign(page, tab);
+  });
 
+  let thumbnail: Electron.NativeImage | null = null;
   try {
-    const [sources, frontWin] = await Promise.all([
-      desktopCapturer.getSources({
-        types: ['screen'],
-        thumbnailSize: {
-          width: Math.round(width * scaleFactor),
-          height: Math.round(height * scaleFactor)
-        }
-      }),
-      frontWinPromise
-    ]);
-
-    const matched =
-      sources.find((s) => s.display_id === String(display.id)) ??
-      sources[0];
-
-    if (matched) {
-      const size = matched.thumbnail.getSize();
-      if (size.width > 0 && size.height > 0) {
-        lastScreenCaptureSucceeded = true;
-        return {
-          displayId: display.id,
-          displayBounds: { ...display.bounds },
-          scaleFactor,
-          dataUrl: matched.thumbnail.toDataURL(),
-          imageWidth: size.width,
-          imageHeight: size.height,
-          windowTitleHint: frontWin.title,
-          windowBounds: frontWin.bounds
-        };
-      }
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: Math.round(width * scaleFactor), height: Math.round(height * scaleFactor) }
+    });
+    const matched = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
+    if (matched && !matched.thumbnail.isEmpty()) {
+      thumbnail = matched.thumbnail;
+      lastScreenCaptureSucceeded = true;
     }
   } catch {
     // Fall through to live transparent overlay without frozen screenshot
   }
 
   const frontWin = await frontWinPromise;
+  const size = thumbnail?.getSize();
   return {
     displayId: display.id,
     displayBounds: { ...display.bounds },
     scaleFactor,
-    dataUrl: '',
-    imageWidth: 0,
-    imageHeight: 0,
-    windowTitleHint: frontWin.title,
+    thumbnail,
+    page,
+    dataUrl: thumbnail?.toDataURL() ?? '',
+    imageWidth: size?.width ?? 0,
+    imageHeight: size?.height ?? 0,
+    windowTitleHint: sanitizeWindowTitle(frontWin.title),
     windowBounds: frontWin.bounds
-  };
-}
-
-/**
- * Crops a context-padded PNG region from the display snapshot, accurately accounting for HiDPI scaling.
- */
-export function cropSnapshotWithContext(
-  snapshot: ActiveSnapshot,
-  selectionDipRect: Rect
-): { pngBuffer: Buffer | null; contextCropRect: Rect; highlightNormalizedRect: Rect; width: number; height: number } {
-  const pad = Math.min(180, Math.max(64, Math.round(Math.max(selectionDipRect.width, selectionDipRect.height) * 0.25)));
-  const cropX = Math.max(0, Math.round(selectionDipRect.x - pad));
-  const cropY = Math.max(0, Math.round(selectionDipRect.y - pad));
-  const cropRight = Math.min(snapshot.displayBounds.width, Math.round(selectionDipRect.x + selectionDipRect.width + pad));
-  const cropBottom = Math.min(snapshot.displayBounds.height, Math.round(selectionDipRect.y + selectionDipRect.height + pad));
-  const cropW = Math.max(16, cropRight - cropX);
-  const cropH = Math.max(16, cropBottom - cropY);
-
-  const highlightNormalizedRect = {
-    x: (selectionDipRect.x - cropX) / cropW,
-    y: (selectionDipRect.y - cropY) / cropH,
-    width: selectionDipRect.width / cropW,
-    height: selectionDipRect.height / cropH
-  };
-
-  if (!snapshot.dataUrl) {
-    return {
-      pngBuffer: null,
-      contextCropRect: { x: cropX, y: cropY, width: cropW, height: cropH },
-      highlightNormalizedRect,
-      width: cropW,
-      height: cropH
-    };
-  }
-
-  const img = nativeImage.createFromDataURL(snapshot.dataUrl);
-  const imgSize = img.getSize();
-  if (imgSize.width === 0 || imgSize.height === 0) {
-    return {
-      pngBuffer: null,
-      contextCropRect: { x: cropX, y: cropY, width: cropW, height: cropH },
-      highlightNormalizedRect,
-      width: cropW,
-      height: cropH
-    };
-  }
-
-  const sx = imgSize.width / Math.max(1, snapshot.displayBounds.width);
-  const sy = imgSize.height / Math.max(1, snapshot.displayBounds.height);
-
-  const pxRect = {
-    x: Math.max(0, Math.round(cropX * sx)),
-    y: Math.max(0, Math.round(cropY * sy)),
-    width: Math.min(imgSize.width - Math.round(cropX * sx), Math.max(16, Math.round(cropW * sx))),
-    height: Math.min(imgSize.height - Math.round(cropY * sy), Math.max(16, Math.round(cropH * sy)))
-  };
-
-  const cropped = img.crop(pxRect);
-  const croppedSize = cropped.getSize();
-
-  return {
-    pngBuffer: cropped.toPNG(),
-    contextCropRect: { x: cropX, y: cropY, width: cropW, height: cropH },
-    highlightNormalizedRect,
-    width: croppedSize.width,
-    height: croppedSize.height
   };
 }
 

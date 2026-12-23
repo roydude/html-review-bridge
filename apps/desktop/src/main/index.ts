@@ -21,36 +21,45 @@ import {
   type AppLanguage,
   type CaptureAsset,
   type CommentStatus,
-  type CommentTag,
   type ExportOptions,
   type Rect
 } from '@html-review-bridge/core';
 import {
   buildMcpConfigSnippet,
   listOrcaAgents,
-  sendBundleToClaudeCode,
   sendBundleToOrca
 } from './agent-bridge.js';
-import { exportBundleToFolder, exportBundleToZip, exportSingleCommentForCopy } from './exporter.js';
+import { clipboardPath, exportBundleToFolder, exportSingleCommentForCopy } from './exporter.js';
+import {
+  readLaunchAtLogin,
+  reconcileLaunchAtLogin,
+  setLaunchAtLogin,
+  wasLaunchedAtLogin,
+  type LoginItemHost
+} from './login-item.js';
 import { NativeBridgeServer } from './native-bridge.js';
-import { runLocalOcr } from './ocr.js';
+import { saveScreenComment, type ScreenCommentInput } from './screen-comment.js';
 import {
   captureActiveDisplaySnapshot,
   createOverlayWindow,
-  cropSnapshotWithContext,
+  rendererSnapshot,
   getCurrentBuildFingerprint,
   getPreloadPath,
   getScreenPermissionStatus,
+  REQUEST_SCREEN_PERMISSION_ARG,
+  requestScreenPermissionRegistration,
   scheduleDetachedPermissionResetAndRelaunch,
   type ActiveSnapshot
 } from './overlay.js';
-import { ReviewStore, type HubMode, type PostSendAction, type SubmitKeyMode } from './store.js';
+import { ReviewStore, type HubMode, type SubmitKeyMode } from './store.js';
 import { checkForAppUpdate, isAllowedReleaseUrl, type UpdateInfo } from './updater.js';
+import { findHtmlArgument, HtmlViewer, isHtmlPath, type OpenHtmlResult } from './viewer.js';
 import { DocumentWatcher } from './watcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER_URL = pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
 const PRELOAD_PATH = getPreloadPath(__dirname);
+const LOGIN_ITEM_HOST: LoginItemHost = { app, platform: process.platform, execPath: process.execPath };
 
 let tray: Tray | null = null;
 let hubWindow: BrowserWindow | null = null;
@@ -64,7 +73,22 @@ if (!gotLock) {
   app.quit();
 }
 
+// Finder and "Open with" can hand over a file before the app is ready.
+let pendingHtmlPath = findHtmlArgument(process.argv);
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  openHtmlFile(filePath);
+});
+app.on('second-instance', (_event, argv, workingDirectory) => {
+  const filePath = findHtmlArgument(argv, workingDirectory);
+  if (filePath) openHtmlFile(filePath);
+});
+
 let store: ReviewStore;
+let viewer: HtmlViewer | null = null;
+let hubFocusCameFromViewer = false;
+let pendingDrawerView: 'list' | 'send' | null = null;
+let dropWatchTimer: ReturnType<typeof setInterval> | null = null;
 let storeFileWatcher: FSWatcher | null = null;
 let cleanupTimer: ReturnType<typeof setInterval> | null = null;
 let updateCheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -92,7 +116,6 @@ const nativeBridge = new NativeBridgeServer((msg) => {
       captureSource: 'dom_booster',
       targetType: msg.comment.targetType,
       status: msg.comment.status,
-      tag: msg.comment.tag,
       body: msg.comment.body,
       documentHashAtCreation: session.contentHash,
       sectionContext: msg.comment.sectionContext,
@@ -108,17 +131,80 @@ const nativeBridge = new NativeBridgeServer((msg) => {
   }
 });
 
-function watchSessionFile(canonicalPath: string): void {
-  watcher.watch(canonicalPath, (changedPath) => {
-    const res = store.handleDocumentModified(changedPath);
-    if (!res) return;
-    nativeBridge.broadcast({
-      type: 'document_changed',
-      canonicalPath: changedPath,
-      contentHash: res.newHash
-    });
-    hubWindow?.webContents.send('hrb:state-updated');
+function handleDocumentChanged(changedPath: string): void {
+  const res = store.handleDocumentModified(changedPath);
+  if (!res) return;
+  nativeBridge.broadcast({
+    type: 'document_changed',
+    canonicalPath: changedPath,
+    contentHash: res.newHash
   });
+  broadcastStateUpdated();
+}
+
+function watchSessionFile(canonicalPath: string): void {
+  watcher.watch(canonicalPath, handleDocumentChanged);
+}
+
+function openHtmlFile(filePath: string): OpenHtmlResult {
+  if (!viewer) {
+    pendingHtmlPath = filePath;
+    return { ok: true };
+  }
+  return viewer.open(filePath);
+}
+
+async function pickHtmlFile(): Promise<OpenHtmlResult | null> {
+  const res = await dialog.showOpenDialog({
+    properties: ['openFile'],
+    filters: [{ name: 'HTML', extensions: ['html', 'htm'] }]
+  });
+  return res.canceled || !res.filePaths[0] ? null : openHtmlFile(res.filePaths[0]);
+}
+
+function showDrawer(view: 'list' | 'send'): void {
+  pendingDrawerView = view;
+  showOrUpdateHub();
+  if (!hubWindow?.webContents.isLoading()) flushDrawerRequest();
+}
+
+function flushDrawerRequest(): void {
+  if (!pendingDrawerView) return;
+  hubWindow?.webContents.send('hrb:drawer-request', pendingDrawerView);
+  pendingDrawerView = null;
+}
+
+/** On small screens the open list covers part of the page, so fold it when the page is used again. */
+function foldDrawerOver(target: Rect): void {
+  if (!hubExpandedState || !hubWindow || hubWindow.isDestroyed()) return;
+  const hub = hubWindow.getBounds();
+  const overlaps =
+    hub.x < target.x + target.width && hub.x + hub.width > target.x &&
+    hub.y < target.y + target.height && hub.y + hub.height > target.y;
+  if (overlaps) hubWindow.webContents.send('hrb:drawer-request', 'close');
+}
+
+/**
+ * The collapsed bar lets clicks through except where the cursor hovers over it. A file being dragged
+ * sends no hover events, so follow the cursor here to let the bar receive the drop.
+ */
+function watchForDrops(): void {
+  let inside = false;
+  dropWatchTimer = setInterval(() => {
+    if (!hubWindow || hubWindow.isDestroyed() || !hubWindow.isVisible() || hubExpandedState || hubDragState.active) {
+      inside = false;
+      return;
+    }
+    const cursor = screen.getCursorScreenPoint();
+    const { x, y, width, height } = hubWindow.getBounds();
+    const bar = store.getSettings().hubMode === 'docked-right' ? HUB_DOCKED_BAR : HUB_FLOATING_BAR;
+    const left = x + width - bar.right - bar.width;
+    const top = y + height - bar.bottom - bar.height;
+    const next = cursor.x >= left && cursor.x < left + bar.width && cursor.y >= top && cursor.y < top + bar.height;
+    if (next === inside) return;
+    inside = next;
+    hubWindow.setIgnoreMouseEvents(!inside, { forward: true });
+  }, 200);
 }
 
 function createTrayIcon(): Electron.NativeImage {
@@ -142,6 +228,9 @@ const HUB_FLOATING_COLLAPSED = { width: 284, height: 116 };
 const HUB_FLOATING_EXPANDED = { width: 472, height: 696 };
 const HUB_DOCKED_COLLAPSED = { width: 290, height: 214 };
 const HUB_DOCKED_EXPANDED_WIDTH = 476;
+// Visible bar inside the collapsed window, measured from its bottom-right corner.
+const HUB_FLOATING_BAR = { right: 14, bottom: 14, width: 149, height: 44 };
+const HUB_DOCKED_BAR = { right: 0, bottom: 34, width: 48, height: 146 };
 
 let hubExpandedState = false;
 let hubDragState: {
@@ -166,27 +255,6 @@ function saveDataUrlsAsAttachments(
     saved.push({ contextPngPath: pngName, width: sz.width, height: sz.height });
   });
   return saved;
-}
-
-function resolvePostSendAction(
-  overrideAction?: PostSendAction,
-  legacyAutoResolve?: boolean
-): PostSendAction {
-  if (overrideAction) return overrideAction;
-  if (typeof legacyAutoResolve === 'boolean') {
-    return legacyAutoResolve ? 'resolve' : store.getSettings().postSendAction ?? 'verify';
-  }
-  return store.getSettings().postSendAction ?? 'verify';
-}
-
-function applyPostSendAction(commentIds: string[], action: PostSendAction): void {
-  if (commentIds.length === 0) return;
-  if (action === 'resolve') {
-    store.resolveComments(commentIds);
-    store.cleanupExportedBundles({ ignoreGrace: false });
-  } else if (action === 'verify') {
-    store.markCommentsSent(commentIds);
-  }
 }
 
 function updateTrayBadge(): void {
@@ -217,6 +285,7 @@ function broadcastStateUpdated(): void {
   hubWindow?.webContents.send('hrb:state-updated');
   onboardWindow?.webContents.send('hrb:state-updated');
   overlayWindow?.webContents.send('hrb:state-updated');
+  viewer?.sync();
 }
 
 function notifyHubUpdated(): void {
@@ -420,6 +489,9 @@ function showOrUpdateHub(expanded = false): void {
       void hubWindow.loadURL(`${RENDERER_URL}#hub`);
     }
   });
+  hubWindow.on('focus', () => {
+    hubFocusCameFromViewer = viewer?.lostFocusWithin(300) ?? false;
+  });
   hubWindow.on('closed', () => {
     hubWindow = null;
   });
@@ -454,6 +526,17 @@ function openOnboardingWindow(): void {
 }
 
 async function triggerAnnotationMode(): Promise<void> {
+  // The review window picks elements directly, so it needs no screen capture.
+  if (viewer?.isFocused) {
+    viewer.toggleMode();
+    return;
+  }
+  if (viewer?.isOpen && hubWindow?.isFocused() && hubFocusCameFromViewer) {
+    viewer.focus();
+    viewer.setMode('comment');
+    return;
+  }
+
   // Single shortcut auto-dispatch:
   // If optional Chrome/Edge DOM Booster extension has an active connected tab, upgrade to DOM Boost Mode.
   if (nativeBridge.isExtensionDomReady()) {
@@ -475,9 +558,12 @@ async function triggerAnnotationMode(): Promise<void> {
     broadcastStateUpdated();
   }
 
-  overlayWindow = createOverlayWindow(PRELOAD_PATH, RENDERER_URL, snapshot.displayBounds);
-  overlayWindow.on('closed', () => {
-    overlayWindow = null;
+  const win = createOverlayWindow(PRELOAD_PATH, RENDERER_URL, snapshot.displayBounds);
+  overlayWindow = win;
+  win.once('closed', () => {
+    if (overlayWindow === win) overlayWindow = null;
+    if (currentSnapshot === snapshot) currentSnapshot = null;
+    viewer?.restoreDock();
   });
 }
 
@@ -546,6 +632,7 @@ function rebuildTrayMenu(): void {
       label: `${ko ? '코멘트 남기기' : 'Leave Comment'} (${formatMenuShortcut(settings.shortcut)})`,
       click: () => void triggerAnnotationMode()
     },
+    { label: ko ? 'HTML 파일 열기...' : 'Open HTML File...', click: () => void pickHtmlFile() },
     {
       label: hubVisible
         ? ko
@@ -572,12 +659,45 @@ function rebuildTrayMenu(): void {
   tray.setContextMenu(menu);
 }
 
+/** The review window is a regular window, so it needs the usual file, edit and zoom shortcuts. */
+function rebuildAppMenu(): void {
+  const ko = store.getSettings().language === 'ko';
+  const mac = process.platform === 'darwin';
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{ role: 'appMenu' as const }] : []),
+    {
+      label: ko ? '파일' : 'File',
+      submenu: [
+        { label: ko ? 'HTML 파일 열기...' : 'Open HTML File...', accelerator: 'CmdOrCtrl+O', click: () => void pickHtmlFile() },
+        { label: ko ? '창 닫기' : 'Close Window', role: 'close' }
+      ]
+    },
+    { label: ko ? '편집' : 'Edit', role: 'editMenu' },
+    {
+      label: ko ? '보기' : 'View',
+      submenu: [
+        { label: ko ? '새로고침' : 'Reload', accelerator: 'CmdOrCtrl+R', click: () => viewer?.reload() },
+        { type: 'separator' },
+        { label: ko ? '확대' : 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => viewer?.zoom(0.5) },
+        { label: ko ? '축소' : 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => viewer?.zoom(-0.5) },
+        { label: ko ? '실제 크기' : 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => viewer?.zoom(null) }
+      ]
+    },
+    { label: ko ? '윈도우' : 'Window', role: 'windowMenu' }
+  ]));
+}
+
 function setupTray(): void {
   tray = new Tray(createTrayIcon());
   tray.setToolTip('HTML Review Bridge');
   rebuildTrayMenu();
+  rebuildAppMenu();
   updateTrayBadge();
   tray.on('click', () => rebuildTrayMenu());
+  tray.on('drop-files', (_event, files) => {
+    const html = files.find(isHtmlPath);
+    if (html) openHtmlFile(html);
+  });
 }
 
 function registerIpcHandlers(): void {
@@ -594,6 +714,7 @@ function registerIpcHandlers(): void {
       settings: store.getSettings(),
       shortcutRegistered,
       extensionConnected: nativeBridge.isExtensionDomReady(),
+      viewerOpen: viewer?.isOpen ?? false,
       screenPermission,
       permissionPromptReason,
       appVersion: app.getVersion(),
@@ -602,91 +723,30 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('hrb:get-snapshot', () => currentSnapshot);
+  ipcMain.handle('hrb:get-snapshot', () => currentSnapshot && rendererSnapshot(currentSnapshot));
 
-  ipcMain.handle('hrb:close-overlay', () => {
+  const closeOverlay = () => {
     overlayWindow?.close();
     overlayWindow = null;
+    currentSnapshot = null;
+  };
+  ipcMain.handle('hrb:close-overlay', closeOverlay);
+
+  ipcMain.handle('hrb:save-screen-comment', (_evt, payload: ScreenCommentInput) => {
+    if (!currentSnapshot) return { ok: false };
+    const comment = saveScreenComment(store, currentSnapshot, payload, {
+      saveAttachments: saveDataUrlsAsAttachments,
+      watchSessionFile,
+      closeOverlay,
+      notifyHubUpdated
+    });
+    showOrUpdateHub();
+    return { ok: true, comment };
   });
 
   ipcMain.handle(
-    'hrb:save-screen-comment',
-    async (
-      _evt,
-      payload: {
-        selectionRect: Rect;
-        body: string;
-        tag: CommentTag;
-        continueAnnotating: boolean;
-        referenceImageDataUrls?: string[];
-      }
-    ) => {
-      if (!currentSnapshot) return { ok: false };
-      const session = store.getActiveSession() ?? store.createScreenSession();
-      const cropped = cropSnapshotWithContext(currentSnapshot, payload.selectionRect);
-
-      const commentId = `c_${Date.now()}`;
-      let capture: CaptureAsset | null = null;
-      let ocr: { text: string; engine: 'macos-vision' | 'windows-ocr' | 'none'; confidence: number | null } = {
-        text: '',
-        engine: 'none',
-        confidence: null
-      };
-
-      if (cropped.pngBuffer) {
-        const pngName = store.saveCapturePng(session.id, commentId, cropped.pngBuffer);
-        const pngFullPath = store.resolveCapturePath(session.id, pngName);
-        capture = {
-          contextPngPath: pngName,
-          width: cropped.width,
-          height: cropped.height
-        };
-        const settings = store.getSettings();
-        if (settings.ocrEnabled) {
-          ocr = await runLocalOcr(pngFullPath);
-        }
-      }
-
-      const attachments = saveDataUrlsAsAttachments(session.id, commentId, payload.referenceImageDataUrls);
-      if (!capture && attachments.length > 0) {
-        capture = attachments.shift() ?? null;
-      }
-
-      const record = store.addComment(session.id, {
-        id: commentId,
-        captureSource: 'screen_overlay',
-        targetType: 'area',
-        status: 'open',
-        tag: payload.tag,
-        body: payload.body,
-        documentHashAtCreation: session.contentHash,
-        screenContext: {
-          displayId: currentSnapshot.displayId,
-          displayBounds: currentSnapshot.displayBounds,
-          scaleFactor: currentSnapshot.scaleFactor,
-          selectionRect: payload.selectionRect,
-          contextCropRect: cropped.contextCropRect,
-          highlightNormalizedRect: cropped.highlightNormalizedRect,
-          windowTitleHint: currentSnapshot.windowTitleHint ?? null,
-          windowBounds: currentSnapshot.windowBounds ?? null,
-          ocr
-        },
-        capture,
-        attachments: attachments.length > 0 ? attachments : null
-      });
-
-      if (!payload.continueAnnotating) {
-        overlayWindow?.close();
-        overlayWindow = null;
-      }
-      showOrUpdateHub();
-      return { ok: true, comment: record };
-    }
-  );
-
-  ipcMain.handle(
     'hrb:add-text-comment',
-    (_evt, payload: { body: string; tag: CommentTag; referenceImageDataUrls?: string[] }) => {
+    (_evt, payload: { body: string; referenceImageDataUrls?: string[] }) => {
       const text = payload.body?.trim();
       if (!text) return { ok: false };
       const session = store.getActiveSession() ?? store.createScreenSession();
@@ -698,7 +758,6 @@ function registerIpcHandlers(): void {
         captureSource: 'screen_overlay',
         targetType: 'pin',
         status: 'open',
-        tag: payload.tag,
         body: text,
         documentHashAtCreation: session.contentHash,
         screenContext: null,
@@ -717,7 +776,6 @@ function registerIpcHandlers(): void {
       commentId: string,
       patch: {
         body?: string;
-        tag?: CommentTag;
         referenceImageDataUrls?: string[];
         removeCapture?: boolean;
         clearAttachments?: boolean;
@@ -741,7 +799,6 @@ function registerIpcHandlers(): void {
 
       const updated = store.updateComment(commentId, {
         body: patch.body !== undefined ? patch.body.trim() : undefined,
-        tag: patch.tag,
         capture: nextCapture,
         attachments: nextAttachments.length > 0 ? nextAttachments : null
       });
@@ -781,27 +838,17 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  ipcMain.handle('hrb:attach-file', (_evt, filePath: string) => {
-    const active = store.getActiveSession() ?? store.createScreenSession();
-    const updated = store.attachLocalFileToSession(active.id, filePath);
-    if (updated?.canonicalPath) {
-      watchSessionFile(updated.canonicalPath);
-    }
-    hubWindow?.webContents.send('hrb:state-updated');
-    updateTrayBadge();
-    return updated;
+  ipcMain.handle('hrb:open-html-file', (_evt, filePath: string) => openHtmlFile(filePath));
+  ipcMain.handle('hrb:pick-html-file', () => pickHtmlFile());
+  ipcMain.handle('hrb:open-session-file', (): OpenHtmlResult => {
+    const filePath = store.getActiveSession()?.canonicalPath;
+    return filePath ? openHtmlFile(filePath) : { ok: false, reason: 'missing' };
   });
-
-  ipcMain.handle('hrb:pick-local-file', async () => {
-    const res = await dialog.showOpenDialog({
-      properties: ['openFile'],
-      filters: [{ name: 'HTML Documents', extensions: ['html', 'htm'] }]
-    });
-    if (res.canceled || !res.filePaths[0]) return null;
-    const session = store.createOrGetLocalFileSession(res.filePaths[0]);
-    if (session.canonicalPath) watchSessionFile(session.canonicalPath);
-    hubWindow?.webContents.send('hrb:state-updated');
-    return session;
+  ipcMain.handle('hrb:locate-comment', (_evt, commentId: string): OpenHtmlResult => {
+    const active = store.getActiveSession();
+    const comment = active && store.getComments(active.id).find((c) => c.id === commentId);
+    if (!viewer || !active?.canonicalPath || !comment) return { ok: false, reason: 'missing' };
+    return viewer.locate(comment, active.canonicalPath);
   });
 
   ipcMain.handle('hrb:update-status', (_evt, commentId: string, status: CommentStatus) => {
@@ -809,7 +856,7 @@ function registerIpcHandlers(): void {
     if (status === 'resolved' || status === 'dismissed') {
       store.cleanupExportedBundles({ ignoreGrace: true });
     }
-    hubWindow?.webContents.send('hrb:state-updated');
+    broadcastStateUpdated();
     updateTrayBadge();
     return updated;
   });
@@ -824,9 +871,10 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('hrb:new-session', () => {
-    const session = store.createScreenSession();
+    if (viewer?.isOpen) viewer.startNewSession();
+    else store.createScreenSession();
     notifyHubUpdated();
-    return session;
+    return store.getActiveSession();
   });
 
   ipcMain.handle('hrb:delete-comment', (_evt, commentId: string) => {
@@ -836,47 +884,29 @@ function registerIpcHandlers(): void {
     return ok;
   });
 
-  ipcMain.handle(
-    'hrb:copy-all-markdown',
-    (_evt, payload?: { options?: ExportOptions; postSendAction?: PostSendAction; autoResolve?: boolean } | ExportOptions) => {
-      const active = store.getActiveSession();
-      if (!active) return { ok: false };
-      const isWrapped =
-        payload && typeof payload === 'object' && ('options' in payload || 'postSendAction' in payload || 'autoResolve' in payload);
-      const options = isWrapped ? (payload as { options?: ExportOptions }).options : (payload as ExportOptions | undefined);
-      const action = isWrapped
-        ? resolvePostSendAction(
-            (payload as { postSendAction?: PostSendAction }).postSendAction,
-            (payload as { autoResolve?: boolean }).autoResolve
-          )
-        : resolvePostSendAction();
-
-      const lang = store.getSettings().language;
-      const effectiveOptions: ExportOptions = { language: lang, ...options };
-      const exported = exportBundleToFolder(store, active.id, undefined, effectiveOptions, true);
-      const bundle = buildExportBundle(active, store.getComments(active.id), effectiveOptions);
-      const folderLabel = lang === 'ko' ? '첨부 캡처 묶음 폴더' : 'Attached Screenshot Bundle Folder';
-      const withBundleDir = `${bundle.reviewMd}\n---\n- **${folderLabel}:** \`${exported.outputDir}\`\n`;
-      clipboard.writeText(withBundleDir);
-      applyPostSendAction(exported.includedCommentIds, action);
-      notifyHubUpdated();
-      return { ok: true, reviewMd: withBundleDir, count: bundle.includedComments.length, outputDir: exported.outputDir };
-    }
-  );
+  ipcMain.handle('hrb:copy-all-markdown', (_evt, options?: ExportOptions) => {
+    const active = store.getActiveSession();
+    if (!active) return { ok: false };
+    const lang = store.getSettings().language;
+    const effectiveOptions: ExportOptions = { language: lang, ...options };
+    const exported = exportBundleToFolder(store, active.id, undefined, effectiveOptions);
+    const bundle = buildExportBundle(active, store.getComments(active.id), effectiveOptions);
+    const folderLabel = lang === 'ko' ? '첨부 캡처 묶음 폴더' : 'Attached Screenshot Bundle Folder';
+    const withBundleDir = `${bundle.reviewMd}\n---\n- **${folderLabel}:** \`${clipboardPath(exported.outputDir)}\`\n`;
+    clipboard.writeText(withBundleDir);
+    store.markCommentsSent(exported.includedCommentIds);
+    notifyHubUpdated();
+    return { ok: true, reviewMd: withBundleDir, count: bundle.includedComments.length, outputDir: exported.outputDir };
+  });
 
   ipcMain.handle('hrb:copy-single-comment', (_evt, commentId: string) => {
     const active = store.getActiveSession();
     if (!active) return { ok: false };
     const comment = store.getComments(active.id).find((c) => c.id === commentId);
     if (!comment) return { ok: false };
-    const exported = exportSingleCommentForCopy(
-      store,
-      active.id,
-      comment,
-      store.getSettings().excludeAbsolutePaths
-    );
+    const exported = exportSingleCommentForCopy(store, active.id, comment);
     clipboard.writeText(exported.markdown);
-    applyPostSendAction([comment.id], resolvePostSendAction());
+    store.markCommentsSent([comment.id]);
     notifyHubUpdated();
     return { ok: true, hasImage: Boolean(exported.imagePath), outputDir: exported.outputDir };
   });
@@ -903,61 +933,30 @@ function registerIpcHandlers(): void {
     });
   });
 
-  ipcMain.handle(
-    'hrb:export-folder',
-    async (_evt, payload?: { options?: ExportOptions; pickCustomDir?: boolean; postSendAction?: PostSendAction; autoResolve?: boolean }) => {
-      const active = store.getActiveSession();
-      if (!active) return null;
-      let targetRoot: string | undefined;
-      if (payload?.pickCustomDir) {
-        const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
-        if (picked.canceled || !picked.filePaths[0]) return null;
-        targetRoot = picked.filePaths[0];
-      }
-      const res = exportBundleToFolder(store, active.id, targetRoot, payload?.options, true);
-      applyPostSendAction(res.includedCommentIds, resolvePostSendAction(payload?.postSendAction, payload?.autoResolve));
-      notifyHubUpdated();
-      return res;
-    }
-  );
-
-  ipcMain.handle(
-    'hrb:export-zip',
-    async (_evt, payload?: { options?: ExportOptions; postSendAction?: PostSendAction; autoResolve?: boolean }) => {
-      const active = store.getActiveSession();
-      if (!active) return null;
-      const picked = await dialog.showSaveDialog({
-        defaultPath: 'review-bundle.zip',
-        filters: [{ name: 'ZIP Archive', extensions: ['zip'] }]
-      });
-      if (picked.canceled || !picked.filePath) return null;
-      const res = await exportBundleToZip(store, active.id, picked.filePath, payload?.options);
-      applyPostSendAction(res.includedCommentIds, resolvePostSendAction(payload?.postSendAction, payload?.autoResolve));
-      notifyHubUpdated();
-      return res;
-    }
-  );
+  ipcMain.handle('hrb:export-folder', (_evt, options?: ExportOptions) => {
+    const active = store.getActiveSession();
+    if (!active) return null;
+    const res = exportBundleToFolder(store, active.id, undefined, options);
+    store.markCommentsSent(res.includedCommentIds);
+    notifyHubUpdated();
+    return res;
+  });
 
   ipcMain.handle('hrb:pick-export-root', async () => {
     const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
     if (picked.canceled || !picked.filePaths[0]) return null;
     const next = store.updateSettings({ exportRootDir: picked.filePaths[0] });
-    hubWindow?.webContents.send('hrb:state-updated');
+    broadcastStateUpdated();
     return next;
   });
 
   ipcMain.handle('hrb:cleanup-exports-now', () => {
     const removed = store.cleanupExportedBundles({ force: true, ignoreGrace: true });
-    hubWindow?.webContents.send('hrb:state-updated');
+    broadcastStateUpdated();
     return { removedCount: removed.length };
   });
 
   ipcMain.handle('hrb:list-orca-agents', () => listOrcaAgents(store.getSettings().language));
-
-  ipcMain.handle('hrb:pick-project-dir', async () => {
-    const picked = await dialog.showOpenDialog({ properties: ['openDirectory'] });
-    return picked.canceled ? null : picked.filePaths[0] ?? null;
-  });
 
   ipcMain.handle(
     'hrb:send-to-orca',
@@ -967,10 +966,7 @@ function registerIpcHandlers(): void {
         orcaSessionId: string;
         kind: 'chat' | 'terminal';
         terminalHandle?: string | null;
-        options?: ExportOptions;
         customNote?: string;
-        postSendAction?: PostSendAction;
-        autoResolve?: boolean;
       }
     ) => {
       const active = store.getActiveSession();
@@ -987,8 +983,7 @@ function registerIpcHandlers(): void {
         store,
         active.id,
         undefined,
-        { language: lang, customNote: payload.customNote, ...payload.options },
-        true
+        { language: lang, customNote: payload.customNote }
       );
       const res = await sendBundleToOrca({
         orcaSessionId: payload.orcaSessionId,
@@ -1002,62 +997,7 @@ function registerIpcHandlers(): void {
       });
 
       if (res.ok) {
-        applyPostSendAction(
-          exported.includedCommentIds,
-          resolvePostSendAction(payload.postSendAction, payload.autoResolve)
-        );
-      } else {
-        clipboard.writeText(exported.outputDir);
-      }
-      notifyHubUpdated();
-      return res;
-    }
-  );
-
-  ipcMain.handle(
-    'hrb:send-to-claude',
-    async (
-      _evt,
-      payload: {
-        projectPath: string;
-        sessionId?: string;
-        options?: ExportOptions;
-        customNote?: string;
-        postSendAction?: PostSendAction;
-        autoResolve?: boolean;
-      }
-    ) => {
-      const active = store.getActiveSession();
-      const lang = store.getSettings().language;
-      if (!active) {
-        return {
-          ok: false,
-          message: lang === 'ko' ? '활성 검토 세션이 없습니다.' : 'No active review session.',
-          bundleDir: ''
-        };
-      }
-
-      const exported = exportBundleToFolder(
-        store,
-        active.id,
-        undefined,
-        { language: lang, customNote: payload.customNote, ...payload.options },
-        true
-      );
-      const res = await sendBundleToClaudeCode({
-        projectPath: payload.projectPath || active.projectRootPath || '',
-        sessionId: payload.sessionId,
-        bundleDir: exported.outputDir,
-        commentCount: exported.includedCommentIds.length,
-        customNote: payload.customNote,
-        language: lang
-      });
-
-      if (res.ok) {
-        applyPostSendAction(
-          exported.includedCommentIds,
-          resolvePostSendAction(payload.postSendAction, payload.autoResolve)
-        );
+        store.markCommentsSent(exported.includedCommentIds);
       } else {
         clipboard.writeText(exported.outputDir);
       }
@@ -1088,14 +1028,11 @@ function registerIpcHandlers(): void {
         theme: 'light' | 'dark';
         language: AppLanguage;
         hubMode: HubMode;
-        postSendAction: PostSendAction;
         submitKey: SubmitKeyMode;
         lastOrcaSessionId: string | null;
         ocrEnabled: boolean;
-        excludeAbsolutePaths: boolean;
         exportRootDir: string;
         autoCleanupExports: boolean;
-        autoResolveOnSend: boolean;
       }>
     ) => {
       const next = store.updateSettings(patch);
@@ -1105,6 +1042,7 @@ function registerIpcHandlers(): void {
       if (patch.hubMode) {
         layoutHubWindow(hubExpandedState, next.hubMode);
       }
+      if (patch.language) rebuildAppMenu();
       updateTrayBadge();
       rebuildTrayMenu();
       broadcastStateUpdated();
@@ -1112,12 +1050,29 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('hrb:open-screen-permission-settings', () => {
+  // Kept out of hrb:get-state: the OS lookup is synchronous and the hub polls state often.
+  ipcMain.handle('hrb:get-launch-at-login', () => readLaunchAtLogin(LOGIN_ITEM_HOST));
+
+  ipcMain.handle('hrb:set-launch-at-login', (_evt, enabled: boolean) => {
+    const next = setLaunchAtLogin(LOGIN_ITEM_HOST, store, enabled === true);
+    // macOS keeps a login item off once the user disabled it there; only System Settings can re-enable it.
+    if (enabled === true && next.blockedByOs && process.platform === 'darwin') {
+      void shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension');
+    }
+    return next;
+  });
+
+  ipcMain.handle('hrb:open-screen-permission-settings', async () => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.close();
       overlayWindow = null;
     }
     if (process.platform === 'darwin') {
+      if (getScreenPermissionStatus() !== 'granted') {
+        await requestScreenPermissionRegistration();
+        broadcastStateUpdated();
+        await new Promise((r) => setTimeout(r, 200));
+      }
       void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
     }
     return true;
@@ -1178,6 +1133,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('hrb:trigger-annotate', () => triggerAnnotationMode());
   ipcMain.handle('hrb:set-hub-expanded', (_evt, expanded: boolean) => {
     layoutHubWindow(expanded);
+    // The bar reports its collapsed size once on load, which is when it can take a pending request.
+    if (!expanded) flushDrawerRequest();
     return true;
   });
   ipcMain.handle('hrb:set-hub-mode', (_evt, mode: HubMode, expanded?: boolean) => {
@@ -1345,11 +1302,21 @@ app.whenReady().then(() => {
   cleanupTimer = setInterval(() => {
     const removed = store.cleanupExportedBundles({ ignoreGrace: false });
     if (removed.length > 0) {
-      hubWindow?.webContents.send('hrb:state-updated');
+      broadcastStateUpdated();
     }
   }, 60_000);
 
   nativeBridge.start();
+  viewer = new HtmlViewer({
+    store,
+    rendererUrl: RENDERER_URL,
+    toolbarPreload: PRELOAD_PATH,
+    documentPreload: path.join(__dirname, '../preload/viewer.cjs'),
+    onChanged: notifyHubUpdated,
+    onDocumentChanged: handleDocumentChanged,
+    showDrawer,
+    onPageUse: foldDrawerOver
+  });
   registerIpcHandlers();
   setupTray();
   registerConfiguredShortcut(store.getSettings().shortcut);
@@ -1368,7 +1335,9 @@ app.whenReady().then(() => {
   // once and proactively show the Settings permission card (similar to Orca's post-update flow).
   const currentFingerprint = getCurrentBuildFingerprint(app.getVersion());
   const prevFingerprint = store.getSettings().lastSeenBuildFingerprint ?? null;
-  let openSettingsForPermission = false;
+  reconcileLaunchAtLogin(LOGIN_ITEM_HOST, store, currentFingerprint);
+  const requestPermissionOnLaunch = process.platform === 'darwin' && process.argv.includes(REQUEST_SCREEN_PERMISSION_ARG);
+  let openSettingsForPermission = requestPermissionOnLaunch;
 
   if (process.platform === 'darwin') {
     const perm = getScreenPermissionStatus();
@@ -1376,6 +1345,10 @@ app.whenReady().then(() => {
       if (prevFingerprint !== currentFingerprint) {
         store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
       }
+      openSettingsForPermission = false;
+    } else if (requestPermissionOnLaunch) {
+      permissionPromptReason = 'updated';
+      store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
     } else if (prevFingerprint !== currentFingerprint) {
       permissionPromptReason = prevFingerprint ? 'updated' : 'first_launch';
       store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
@@ -1385,13 +1358,35 @@ app.whenReady().then(() => {
     store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
   }
 
-  if (store.listSessions().length === 0 || openSettingsForPermission) {
+  // Skip the getting-started window on sign-in launches so it does not reappear after every reboot.
+  const showGettingStarted = store.listSessions().length === 0 && !wasLaunchedAtLogin(LOGIN_ITEM_HOST, process.argv);
+  if (showGettingStarted || openSettingsForPermission) {
     openOnboardingWindow();
     if (store.listSessions().length > 0) {
       showOrUpdateHub(false);
     }
   } else {
     showOrUpdateHub();
+  }
+
+  watchForDrops();
+  if (pendingHtmlPath) {
+    const filePath = pendingHtmlPath;
+    pendingHtmlPath = null;
+    openHtmlFile(filePath);
+  }
+
+  // If relaunched right after `tccutil reset`, probe Screen Recording first so macOS
+  // registers the current app binary in the Screen Recording list before opening System Settings.
+  if (requestPermissionOnLaunch && getScreenPermissionStatus() !== 'granted') {
+    setTimeout(() => {
+      void (async () => {
+        await requestScreenPermissionRegistration();
+        broadcastStateUpdated();
+        await new Promise((r) => setTimeout(r, 250));
+        void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+      })();
+    }, 350);
   }
 
   // Non-blocking background check against public GitHub Releases (zero telemetry)
@@ -1403,6 +1398,7 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (cleanupTimer) clearInterval(cleanupTimer);
+  if (dropWatchTimer) clearInterval(dropWatchTimer);
   if (updateCheckTimer) clearTimeout(updateCheckTimer);
   if (displayReconcileTimer) clearTimeout(displayReconcileTimer);
   screen.removeListener('display-metrics-changed', scheduleDisplayReconcile);

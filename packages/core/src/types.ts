@@ -2,7 +2,6 @@ export type AppLanguage = 'en' | 'ko';
 export type CaptureSource = 'screen_overlay' | 'dom_booster';
 export type TargetType = 'element' | 'area' | 'pin';
 export type CommentStatus = 'open' | 'sent' | 'needs_reconfirm' | 'resolved' | 'dismissed';
-export type CommentTag = 'copy' | 'layout' | 'data' | 'question';
 
 export interface Rect {
   x: number;
@@ -45,8 +44,13 @@ export interface ScreenOverlayContext {
   displayBounds: Rect;
   scaleFactor: number;
   selectionRect: Rect;
+  selectionRects?: Rect[];
   contextCropRect: Rect;
   highlightNormalizedRect: Rect;
+  highlightNormalizedRects?: Rect[];
+  pageUrl?: string | null;
+  relativePathHint?: string | null;
+  layoutHint?: string | null;
   ocr?: {
     text: string;
     engine: 'macos-vision' | 'windows-ocr' | 'local-wasm' | 'none';
@@ -114,7 +118,6 @@ export interface CommentRecord {
   captureSource: CaptureSource;
   targetType: TargetType;
   status: CommentStatus;
-  tag?: CommentTag | null;
   body: string;
   documentHashAtCreation: string | null;
   screenContext?: ScreenOverlayContext | null;
@@ -150,7 +153,6 @@ export interface ReanchorResult {
 }
 
 export interface ExportOptions {
-  excludeAbsolutePaths?: boolean;
   includeResolved?: boolean;
   includeSent?: boolean;
   includeAgentInstructions?: boolean;
