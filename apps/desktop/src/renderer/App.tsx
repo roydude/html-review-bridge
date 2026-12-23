@@ -14,6 +14,7 @@ import {
   ImagePlus,
   Info,
   Keyboard,
+  LocateFixed,
   MessageSquarePlus,
   MessageSquareText,
   Minus,
@@ -28,14 +29,14 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import type { AppLanguage, CommentRecord, CommentTag, ExportBundle, Rect } from '@html-review-bridge/core';
+import type { AppLanguage, CommentRecord, ExportBundle, Rect } from '@html-review-bridge/core';
 import orcaIconUrl from './assets/orca-icon.png';
-import type { CapturePreviewResult, DesktopState, HubMode, PostSendAction, SnapshotPayload, SubmitKeyMode } from './global.d.js';
+import type { CapturePreviewResult, DesktopState, HubMode, SnapshotPayload, SubmitKeyMode } from './global.d.js';
+import type { OpenHtmlResult } from '../main/viewer.js';
+import { OrcaTarget } from './AgentIcon.js';
 import { getCopy, type RendererCopy } from './i18n.js';
-
-const TAG_ORDER: CommentTag[] = ['copy', 'layout', 'data', 'question'];
-
-const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
+import { formatShortcutLabel, IS_MAC, parseShortcutTokens } from './shortcut.js';
+import { ViewerBar } from './ViewerBar.js';
 
 /** Official Orca app icon */
 function OrcaIcon({ size = 18 }: { size?: number }) {
@@ -48,19 +49,6 @@ function OrcaIcon({ size = 18 }: { size?: number }) {
       draggable={false}
       style={{ width: size, height: size, borderRadius: 4, display: 'block', objectFit: 'contain' }}
     />
-  );
-}
-
-/** Official Anthropic Claude starburst mark (#D97757) */
-function ClaudeIcon({ size = 17 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"
-        fill="#D97757"
-        fillRule="nonzero"
-      />
-    </svg>
   );
 }
 
@@ -123,27 +111,6 @@ function getCapturedDimensions(c: CommentRecord): { width: number; height: numbe
     };
   }
   return null;
-}
-
-function parseShortcutTokens(accelerator: string): string[] {
-  return accelerator
-    .split('+')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const lower = part.toLowerCase();
-      if (lower === 'commandorcontrol' || lower === 'cmdorctrl') return IS_MAC ? '⌘ Command' : 'Ctrl';
-      if (lower === 'command' || lower === 'cmd' || lower === 'meta') return '⌘ Command';
-      if (lower === 'control' || lower === 'ctrl') return 'Ctrl';
-      if (lower === 'shift') return IS_MAC ? '⇧ Shift' : 'Shift';
-      if (lower === 'alt' || lower === 'option') return IS_MAC ? '⌥ Option' : 'Alt';
-      if (lower === 'space') return 'Space';
-      return part.length === 1 ? part.toUpperCase() : part;
-    });
-}
-
-function formatShortcutLabel(accelerator: string): string {
-  return parseShortcutTokens(accelerator).join(' + ');
 }
 
 function formatPermission(
@@ -219,7 +186,6 @@ function OverlayView() {
   const [popoverDragging, setPopoverDragging] = useState(false);
   const popoverDragOffset = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const [body, setBody] = useState('');
-  const [tag, setTag] = useState<CommentTag>('layout');
   const [refImages, setRefImages] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -282,7 +248,6 @@ function OverlayView() {
       selectionRect: selections[0],
       selectionRects: selections.length > 1 ? selections : undefined,
       body: body.trim(),
-      tag,
       continueAnnotating,
       referenceImageDataUrls: refImages.length > 0 ? refImages : undefined
     });
@@ -462,57 +427,43 @@ function OverlayView() {
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, margin: '8px 0 10px' }}>
-            <div style={{ display: 'flex', gap: 5 }}>
-              {TAG_ORDER.map((tagKey) => (
-                <button
-                  key={tagKey}
-                  type="button"
-                  className={`btn ${tag === tagKey ? 'btn-cobalt' : ''}`}
-                  style={{ padding: '3px 8px', fontSize: 11 }}
-                  onClick={() => setTag(tagKey)}
-                >
-                  {t.tags[tagKey]}
-                </button>
-              ))}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginTop: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setSelections([]);
+                  setRefImages([]);
+                }}
+              >
+                {t.overlay.cancel}
+              </button>
+              <button
+                type="button"
+                className="icon-btn sm"
+                data-tooltip={t.overlay.attachImageTooltip}
+                data-tooltip-align="left"
+                aria-label={t.overlay.attachImageTooltip}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <ImagePlus size={13} />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  if (e.target.files?.length) {
+                    const imgs = await readFilesAsDataUrls(e.target.files);
+                    if (imgs.length > 0) setRefImages((prev) => [...prev, ...imgs].slice(0, 4));
+                    e.target.value = '';
+                  }
+                }}
+              />
             </div>
-            <button
-              type="button"
-              className="icon-btn sm"
-              data-tooltip={t.overlay.attachImageTooltip}
-              data-tooltip-align="right"
-              aria-label={t.overlay.attachImageTooltip}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <ImagePlus size={13} />
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              style={{ display: 'none' }}
-              onChange={async (e) => {
-                if (e.target.files?.length) {
-                  const imgs = await readFilesAsDataUrls(e.target.files);
-                  if (imgs.length > 0) setRefImages((prev) => [...prev, ...imgs].slice(0, 4));
-                  e.target.value = '';
-                }
-              }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setSelections([]);
-                setRefImages([]);
-              }}
-            >
-              {t.overlay.cancel}
-            </button>
             <div style={{ display: 'flex', gap: 6 }}>
               <button type="button" className="btn" disabled={saving} onClick={() => void handleSave(true)}>
                 {t.overlay.saveAndContinue}
@@ -616,33 +567,27 @@ function FloatingHub() {
   const [state, setState] = useState<DesktopState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'open' | 'sent' | 'resolved'>('all');
-  const [preview, setPreview] = useState<{ excludeAbsolutePaths: boolean; bundle?: ExportBundle } | null>(null);
+  const [preview, setPreview] = useState<{ bundle?: ExportBundle } | null>(null);
   const previewOpen = preview !== null;
   const exportPreview = preview?.bundle;
-  const excludeAbs = preview?.excludeAbsolutePaths ?? true;
-  const [exportTab, setExportTab] = useState<'orca' | 'claude' | 'bundle'>('orca');
+  const [exportTab, setExportTab] = useState<'orca' | 'bundle'>('orca');
   const [orcaAgents, setOrcaAgents] = useState<Array<{ orcaSessionId: string; kind: 'chat' | 'terminal'; terminalHandle?: string | null; agent: string; state: string; repo: string; workspace: string; title: string }>>([]);
   const [orcaAvailable, setOrcaAvailable] = useState<boolean | null>(null);
   const [selectedOrcaId, setSelectedOrcaId] = useState('');
   const [orcaMenuOpen, setOrcaMenuOpen] = useState(false);
   const orcaMenuRef = useRef<HTMLDivElement | null>(null);
-  const [claudeProjectPath, setClaudeProjectPath] = useState('');
-  const [claudeSessionId, setClaudeSessionId] = useState('');
   const [customNote, setCustomNote] = useState('');
   const [sending, setSending] = useState(false);
-  const [postSendAction, setPostSendAction] = useState<PostSendAction>('verify');
 
   // Capture-free inline note composer state
   const [textNoteOpen, setTextNoteOpen] = useState(false);
   const [textNoteBody, setTextNoteBody] = useState('');
-  const [textNoteTag, setTextNoteTag] = useState<CommentTag>('copy');
   const [textNoteImages, setTextNoteImages] = useState<string[]>([]);
   const inlineFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Inline comment edit state (#3)
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState('');
-  const [editTag, setEditTag] = useState<CommentTag>('layout');
   const [editNewImages, setEditNewImages] = useState<string[]>([]);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -650,6 +595,7 @@ function FloatingHub() {
   const [lightbox, setLightbox] = useState<{ dataUrl: string; comment: CommentRecord; isCapture: boolean } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [hubDragging, setHubDragging] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
 
   const lang: AppLanguage = state?.settings.language ?? 'en';
   const hubMode: HubMode = state?.settings.hubMode ?? 'floating';
@@ -758,13 +704,14 @@ function FloatingHub() {
     const res = await window.hrb.listOrcaAgents();
     setOrcaAvailable(res.available);
     setOrcaAgents(res.agents);
-    if (res.agents.length === 0) return;
+    if (res.agents.length === 0) return false;
     const savedId = preferredId ?? state?.settings.lastOrcaSessionId ?? null;
     if (savedId && res.agents.some((a) => a.orcaSessionId === savedId)) {
       setSelectedOrcaId(savedId);
     } else if (!selectedOrcaId || !res.agents.some((a) => a.orcaSessionId === selectedOrcaId)) {
       setSelectedOrcaId(res.agents[0].orcaSessionId);
     }
+    return true;
   };
 
   const toggleDrawer = (next: boolean) => {
@@ -772,10 +719,23 @@ function FloatingHub() {
     void window.hrb.setHubExpanded(next);
   };
 
+  const openSendPanel = async () => {
+    setPreview({});
+    setExportTab('orca');
+    // Without an agent to send to, copying and saving are the only options left.
+    if (!(await loadOrcaAgents())) setExportTab('bundle');
+  };
+
+  const drawerRequestRef = useRef<(view: 'list' | 'send' | 'close') => void>(() => {});
+  drawerRequestRef.current = (view) => {
+    if (view === 'send') void openSendPanel();
+    else if (view === 'list') setPreview(null);
+    toggleDrawer(view !== 'close');
+  };
+
   const reload = async () => {
     const next = await window.hrb.getState();
     setState(next);
-    setPostSendAction(next.settings.postSendAction ?? 'verify');
     document.documentElement.lang = next.settings.language ?? 'en';
     document.documentElement.setAttribute('data-hud-theme', next.settings.theme);
   };
@@ -783,22 +743,31 @@ function FloatingHub() {
   useEffect(() => {
     void window.hrb.setHubExpanded(false);
     void reload();
-    return window.hrb.onStateUpdated(() => void reload());
+    const stopState = window.hrb.onStateUpdated(() => void reload());
+    const stopDrawer = window.hrb.onDrawerRequest((view) => drawerRequestRef.current(view));
+    return () => {
+      stopState();
+      stopDrawer();
+    };
   }, []);
 
-  // Refresh in-flight previews when background OCR arrives, preserving the current privacy choice.
+  // Refresh in-flight previews when background OCR arrives.
   useEffect(() => {
     if (!previewOpen) return;
     let active = true;
-    void window.hrb.previewExport({ excludeAbsolutePaths: excludeAbs, customNote }).then((next) => {
-      if (active) setPreview(next ? { excludeAbsolutePaths: excludeAbs, bundle: next } : null);
+    void window.hrb.previewExport({ customNote }).then((next) => {
+      if (active) setPreview(next ? { bundle: next } : null);
     });
     return () => { active = false; };
-  }, [previewOpen, state?.comments, lang, customNote, excludeAbs]);
+  }, [previewOpen, state?.comments, lang, customNote]);
 
   const flash = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice(null), 2200);
+  };
+
+  const reportOpen = (res: OpenHtmlResult | null) => {
+    if (res && !res.ok) flash(res.reason === 'not_html' ? t.hub.openNotHtmlFlash : t.hub.openMissingFlash);
   };
 
   const comments = state?.comments ?? [];
@@ -814,7 +783,6 @@ function FloatingHub() {
   const startEditing = (c: CommentRecord) => {
     setEditingId(c.id);
     setEditBody(c.body);
-    setEditTag(c.tag ?? 'layout');
     setEditNewImages([]);
   };
 
@@ -822,7 +790,6 @@ function FloatingHub() {
     if (!editingId || !editBody.trim()) return;
     await window.hrb.updateComment(editingId, {
       body: editBody.trim(),
-      tag: editTag,
       referenceImageDataUrls: editNewImages.length > 0 ? editNewImages : undefined
     });
     setEditingId(null);
@@ -831,7 +798,22 @@ function FloatingHub() {
   };
 
   return (
-    <div ref={hubRootRef} className={`hub-root ${isDocked ? 'docked-right' : ''}`}>
+    <div
+      ref={hubRootRef}
+      className={`hub-root ${isDocked ? 'docked-right' : ''} ${dropActive ? 'drop-active' : ''}`}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) setDropActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(false);
+      }}
+      onDrop={async (e) => {
+        setDropActive(false);
+        const file = e.dataTransfer.files[0];
+        if (file) reportOpen(await window.hrb.openDroppedHtml(file));
+      }}
+    >
+      {dropActive && !drawerOpen && <div className="hub-notice drop-hint">{t.hub.dropHint}</div>}
       {notice && !isDocked && (
         <div
           className="glass-surface hub-notice"
@@ -922,18 +904,29 @@ function FloatingHub() {
                 fontSize: 11.5
               }}
             >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {state?.activeSession?.relativePath || state?.activeSession?.title || t.hub.noLinkedFile}
-              </span>
+              {state?.activeSession?.canonicalPath ? (
+                <button
+                  type="button"
+                  className="file-link"
+                  title={t.hub.openSessionFileTooltip}
+                  onClick={async () => reportOpen(await window.hrb.openSessionFile())}
+                >
+                  {state.activeSession.relativePath || state.activeSession.title}
+                </button>
+              ) : (
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {state?.activeSession?.title || t.hub.noLinkedFile}
+                </span>
+              )}
               <button
                 type="button"
                 className="btn btn-inline-icon"
                 style={{ padding: '3px 8px', fontSize: 11, flexShrink: 0 }}
-                title={t.hub.linkFileTooltip}
-                onClick={() => void window.hrb.pickLocalFile()}
+                title={t.hub.openHtmlTooltip}
+                onClick={async () => reportOpen(await window.hrb.pickHtmlFile())}
               >
                 <FolderOpen size={12} />
-                <span>{t.hub.linkFileBtn}</span>
+                <span>{t.hub.openHtmlBtn}</span>
               </button>
             </div>
 
@@ -1022,23 +1015,6 @@ function FloatingHub() {
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={exportTab === 'claude'}
-                    className={`delivery-tab-btn ${exportTab === 'claude' ? 'active' : ''}`}
-                    data-tooltip={t.hub.tabs.claude}
-                    data-tooltip-pos="bottom"
-                    aria-label={t.hub.tabs.claude}
-                    onClick={() => {
-                      setExportTab('claude');
-                      if (!claudeProjectPath && state?.activeSession?.projectRootPath) {
-                        setClaudeProjectPath(state.activeSession.projectRootPath);
-                      }
-                    }}
-                  >
-                    <ClaudeIcon size={17} />
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
                     aria-selected={exportTab === 'bundle'}
                     className={`delivery-tab-btn ${exportTab === 'bundle' ? 'active' : ''}`}
                     data-tooltip={t.hub.tabs.bundle}
@@ -1052,53 +1028,6 @@ function FloatingHub() {
                 <span className="badge badge-cobalt">
                   {exportPreview.includedComments.length} {lang === 'ko' ? '건 선택됨' : 'ready'}
                 </span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <label style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <input
-                    type="checkbox"
-                    checked={excludeAbs}
-                    onChange={(e) => setPreview({ excludeAbsolutePaths: e.target.checked, bundle: exportPreview })}
-                  />
-                  {t.hub.excludeAbsPaths}
-                </label>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-                  <span style={{ color: 'var(--hud-text-2)', whiteSpace: 'nowrap' }}>{t.hub.postSendLabel}</span>
-                  <div className="seg-mini">
-                    {(['verify', 'resolve', 'keep'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={postSendAction === mode ? 'active' : ''}
-                        data-tooltip={
-                          mode === 'verify'
-                            ? t.hub.postSendVerifyTooltip
-                            : mode === 'resolve'
-                            ? t.hub.postSendResolveTooltip
-                            : t.hub.postSendKeepTooltip
-                        }
-                        data-tooltip-pos="bottom"
-                        data-tooltip-align="right"
-                        data-tooltip-wrap="true"
-                        onClick={() => {
-                          setPostSendAction(mode);
-                          void window.hrb.updateSettings({
-                            postSendAction: mode,
-                            autoResolveOnSend: mode === 'resolve'
-                          });
-                        }}
-                      >
-                        {mode === 'verify'
-                          ? t.hub.postSendVerify
-                          : mode === 'resolve'
-                          ? t.hub.postSendResolve
-                          : t.hub.postSendKeep}
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
 
               {exportTab === 'orca' && (
@@ -1134,8 +1063,7 @@ function FloatingHub() {
                       const visibleAgents = orcaAgents.slice(0, 20);
                       const selectedAgent =
                         visibleAgents.find((a) => a.orcaSessionId === selectedOrcaId) ?? visibleAgents[0];
-                      const formatAgentLabel = (a: (typeof visibleAgents)[number]) =>
-                        `[${a.kind === 'chat' ? t.hub.orcaKindChat : t.hub.orcaKindTerminal} · ${a.agent}] ${a.repo ? `${a.repo} — ` : ''}${a.title}`;
+                      const dark = state?.settings.theme === 'dark';
                       const selectAgent = (nextId: string) => {
                         setSelectedOrcaId(nextId);
                         setOrcaMenuOpen(false);
@@ -1177,9 +1105,7 @@ function FloatingHub() {
                               }
                             }}
                           >
-                            <span className="hud-select-value" title={selectedAgent ? formatAgentLabel(selectedAgent) : ''}>
-                              {selectedAgent ? formatAgentLabel(selectedAgent) : ''}
-                            </span>
+                            {selectedAgent && <OrcaTarget target={selectedAgent} copy={t} dark={dark} />}
                             <ChevronDown
                               size={14}
                               className={`hud-select-chevron ${orcaMenuOpen ? 'open' : ''}`}
@@ -1189,8 +1115,6 @@ function FloatingHub() {
                             <div className="hud-select-menu" role="listbox" aria-label={t.hub.orcaSelectLabel}>
                               {visibleAgents.map((a) => {
                                 const isSelected = a.orcaSessionId === selectedAgent?.orcaSessionId;
-                                const kindLabel = a.kind === 'chat' ? t.hub.orcaKindChat : t.hub.orcaKindTerminal;
-                                const mainLabel = `${a.repo ? `${a.repo} — ` : ''}${a.title}`;
                                 return (
                                   <button
                                     key={a.orcaSessionId}
@@ -1198,13 +1122,9 @@ function FloatingHub() {
                                     role="option"
                                     aria-selected={isSelected}
                                     className={`hud-select-option ${isSelected ? 'selected' : ''}`}
-                                    title={formatAgentLabel(a)}
                                     onClick={() => selectAgent(a.orcaSessionId)}
                                   >
-                                    <span className="hud-select-option-tag">
-                                      {kindLabel} · {a.agent}
-                                    </span>
-                                    <span className="hud-select-option-label">{mainLabel}</span>
+                                    <OrcaTarget target={a} copy={t} dark={dark} />
                                     {isSelected && <Check size={13} className="hud-select-option-check" />}
                                   </button>
                                 );
@@ -1216,56 +1136,6 @@ function FloatingHub() {
                     })()
                   )}
                 </>
-              )}
-
-              {exportTab === 'claude' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12 }}>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input
-                      value={claudeProjectPath}
-                      onChange={(e) => setClaudeProjectPath(e.target.value)}
-                      placeholder={t.hub.claudeProjectPlaceholder}
-                      style={{
-                        flex: 1,
-                        padding: '7px 9px',
-                        borderRadius: 9,
-                        border: '1px solid var(--hud-border)',
-                        background: 'var(--hud-input-bg)',
-                        color: 'var(--hud-text)',
-                        fontSize: 12
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={async () => {
-                        const dir = await window.hrb.pickProjectDir();
-                        if (dir) setClaudeProjectPath(dir);
-                      }}
-                    >
-                      {t.hub.pickFolderBtn}
-                    </button>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <input
-                      value={claudeSessionId}
-                      onChange={(e) => setClaudeSessionId(e.target.value)}
-                      placeholder={t.hub.claudeSessionPlaceholder}
-                      style={{
-                        flex: 1,
-                        padding: '7px 9px',
-                        borderRadius: 9,
-                        border: '1px solid var(--hud-border)',
-                        background: 'var(--hud-input-bg)',
-                        color: 'var(--hud-text)',
-                        fontSize: 12
-                      }}
-                    />
-                    <span className={`badge ${claudeSessionId.trim() ? 'badge-emerald' : 'badge-amber'}`}>
-                      {claudeSessionId.trim() ? t.hub.claudeResumeBadge : t.hub.claudeNewBadge}
-                    </span>
-                  </div>
-                </div>
               )}
 
               {exportTab === 'bundle' && (
@@ -1306,38 +1176,7 @@ function FloatingHub() {
                         orcaSessionId: target.orcaSessionId,
                         kind: target.kind,
                         terminalHandle: target.terminalHandle,
-                        options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
-                        customNote: customNote.trim() || undefined,
-                        postSendAction
-                      });
-                      setSending(false);
-                      flash(res.message);
-                      if (res.ok) {
-                        setCustomNote('');
-                        setPreview(null);
-                      }
-                    }}
-                  >
-                    <Send size={15} />
-                  </button>
-                )}
-
-                {exportTab === 'claude' && (
-                  <button
-                    type="button"
-                    className="icon-btn accent"
-                    data-tooltip={t.hub.sendToClaudeTooltip}
-                    data-tooltip-align="right"
-                    aria-label={t.hub.sendToClaudeTooltip}
-                    disabled={sending}
-                    onClick={async () => {
-                      setSending(true);
-                      const res = await window.hrb.sendToClaude({
-                        projectPath: claudeProjectPath,
-                        sessionId: claudeSessionId,
-                        options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
-                        customNote: customNote.trim() || undefined,
-                        postSendAction
+                        customNote: customNote.trim() || undefined
                       });
                       setSending(false);
                       flash(res.message);
@@ -1355,29 +1194,9 @@ function FloatingHub() {
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
                       type="button"
-                      className="btn btn-inline-icon"
-                      onClick={async () => {
-                        await window.hrb.copyAllMarkdown({
-                          options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
-                          postSendAction
-                        });
-                        flash(t.hub.copyAllFlash);
-                        setCustomNote('');
-                        setPreview(null);
-                      }}
-                    >
-                      <Copy size={12} />
-                      <span>{t.hub.copyAllBtn}</span>
-                    </button>
-                    <button
-                      type="button"
                       className="btn"
                       onClick={async () => {
-                        const res = await window.hrb.exportFolder({
-                          options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
-                          pickCustomDir: false,
-                          postSendAction
-                        });
+                        const res = await window.hrb.exportFolder({ customNote: customNote.trim() || undefined });
                         if (res) {
                           await window.hrb.copyText(res.outputDir);
                           flash(t.hub.saveFolderFlash);
@@ -1390,20 +1209,16 @@ function FloatingHub() {
                     </button>
                     <button
                       type="button"
-                      className="btn btn-coral"
+                      className="btn btn-coral btn-inline-icon"
                       onClick={async () => {
-                        const res = await window.hrb.exportZip({
-                          options: { excludeAbsolutePaths: excludeAbs, customNote: customNote.trim() || undefined },
-                          postSendAction
-                        });
-                        if (res) {
-                          flash(t.hub.zipFlash);
-                          setCustomNote('');
-                          setPreview(null);
-                        }
+                        await window.hrb.copyAllMarkdown({ customNote: customNote.trim() || undefined });
+                        flash(t.hub.copyAllFlash);
+                        setCustomNote('');
+                        setPreview(null);
                       }}
                     >
-                      {t.hub.zipBtn}
+                      <Copy size={12} />
+                      <span>{t.hub.copyAllBtn}</span>
                     </button>
                   </div>
                 )}
@@ -1430,7 +1245,6 @@ function FloatingHub() {
                         e.preventDefault();
                         await window.hrb.addTextComment({
                           body: textNoteBody,
-                          tag: textNoteTag,
                           referenceImageDataUrls: textNoteImages.length > 0 ? textNoteImages : undefined
                         });
                         setTextNoteBody('');
@@ -1463,17 +1277,6 @@ function FloatingHub() {
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                      {TAG_ORDER.map((tagKey) => (
-                        <button
-                          key={tagKey}
-                          type="button"
-                          className={`btn ${textNoteTag === tagKey ? 'btn-cobalt' : ''}`}
-                          style={{ padding: '2px 7px', fontSize: 10.5 }}
-                          onClick={() => setTextNoteTag(tagKey)}
-                        >
-                          {t.tags[tagKey]}
-                        </button>
-                      ))}
                       <button
                         type="button"
                         className="icon-btn sm"
@@ -1519,7 +1322,6 @@ function FloatingHub() {
                           if (!textNoteBody.trim()) return;
                           await window.hrb.addTextComment({
                             body: textNoteBody,
-                            tag: textNoteTag,
                             referenceImageDataUrls: textNoteImages.length > 0 ? textNoteImages : undefined
                           });
                           setTextNoteBody('');
@@ -1538,7 +1340,7 @@ function FloatingHub() {
               <div className="drawer-list">
                 {filtered.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--hud-text-3)', fontSize: 12 }}>
-                    {t.hub.emptyState(
+                    {state?.viewerOpen ? t.hub.emptyStateViewer : t.hub.emptyState(
                       state?.settings.shortcut
                         ? formatShortcutLabel(state.settings.shortcut)
                         : IS_MAC
@@ -1630,17 +1432,6 @@ function FloatingHub() {
                             )}
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 5 }}>
                               <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                                {TAG_ORDER.map((tagKey) => (
-                                  <button
-                                    key={tagKey}
-                                    type="button"
-                                    className={`btn ${editTag === tagKey ? 'btn-cobalt' : ''}`}
-                                    style={{ padding: '2px 7px', fontSize: 10.5 }}
-                                    onClick={() => setEditTag(tagKey)}
-                                  >
-                                    {t.tags[tagKey]}
-                                  </button>
-                                ))}
                                 <button
                                   type="button"
                                   className="icon-btn sm"
@@ -1741,6 +1532,17 @@ function FloatingHub() {
                               >
                                 <Copy size={13} />
                               </button>
+                              {c.elementAnchor && state?.activeSession?.canonicalPath && c.status !== 'resolved' && (
+                                <button
+                                  type="button"
+                                  className="icon-btn sm"
+                                  data-tooltip={t.hub.locateTooltip}
+                                  aria-label={t.hub.locateTooltip}
+                                  onClick={async () => reportOpen(await window.hrb.locateComment(c.id))}
+                                >
+                                  <LocateFixed size={13} />
+                                </button>
+                              )}
                               {c.capture && (
                                 <button
                                   type="button"
@@ -1794,11 +1596,7 @@ function FloatingHub() {
                     className="btn btn-coral btn-inline-icon"
                     style={{ flex: 1, borderRadius: 11, justifyContent: 'center', padding: '9px 12px', fontSize: 12.5 }}
                     title={t.hub.deliverTooltip}
-                    onClick={() => {
-                      setPreview({ excludeAbsolutePaths: state?.settings.excludeAbsolutePaths ?? true });
-                      setExportTab('orca');
-                      void loadOrcaAgents();
-                    }}
+                    onClick={() => void openSendPanel()}
                   >
                     <Send size={14} />
                     <span>
@@ -2391,6 +2189,17 @@ function OnboardingView() {
 
 export function App() {
   const hash = window.location.hash;
+  // Without this, dropping a file anywhere would replace the app screen with that file.
+  useEffect(() => {
+    const prevent = (e: DragEvent) => e.preventDefault();
+    window.addEventListener('dragover', prevent);
+    window.addEventListener('drop', prevent);
+    return () => {
+      window.removeEventListener('dragover', prevent);
+      window.removeEventListener('drop', prevent);
+    };
+  }, []);
+  if (hash === '#viewer') return <ViewerBar />;
   if (hash === '#overlay') return <OverlayView />;
   if (hash === '#onboarding') return <OnboardingView />;
   return <FloatingHub />;

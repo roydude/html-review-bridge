@@ -26,7 +26,7 @@ flowchart LR
     M0["M0: 픽스처 & 2-Tier PoC\n(오버레이·OCR·MV3 브리지)"] --> M1["M1: Ambient 화면 오버레이 MVP\n(확장 없이 100% 동작)"]
     M1 --> M2["M2: 선택 DOM 부스터 & 재매칭\n(Chrome/Edge MV3 + 라운드트립)"]
     M2 --> M3["M3: OS 통합·온보딩·패키징\n(MVP 릴리즈)"]
-    M3 --> M4["M4: AI 브리지 1단계\n(Claude Code · 로컬 MCP)"]
+    M3 --> M4["M4: AI 브리지 1단계\n(Orca · 로컬 MCP)"]
     M4 --> M5["M5: 멀티 에이전트 & 편의 확장\n(Codex · Antigravity · Firefox)"]
 ```
 
@@ -35,7 +35,7 @@ flowchart LR
 - 영역 드래그·클릭 핀 + 커서 옆 빠른 코멘트 팝오버 + 연속 코멘트(`Shift+Enter`) / 즉시 복귀(`⌘/Ctrl+Enter`).
 - OS 내장 로컬 오프라인 OCR 연동 (macOS Vision / Windows.Media.Ocr).
 - 화면 모서리 **플로팅 칩(파일 드롭 연결 지원)** + **미니 검토 드로어** + SQLite(`userData`) 영속 저장.
-- 단일 복사, 전체 복사(Markdown), 검토 묶음 내보내기(폴더/ZIP) + 프라이버시 미리보기 모달 + 절대 경로 새니타이저.
+- 단일 복사, 전체 복사(Markdown), 검토 묶음 내보내기(폴더) + 프라이버시 미리보기 모달 + 절대 경로 새니타이저.
 
 ### Milestone 2: 선택 Chrome/Edge DOM 부스터 & 라운드트립 재매칭
 - Chrome/Edge MV3 초경량 확장 + Closed Shadow DOM 인스펙터 + Native Messaging Host(`hrb-native-host`) 연동.
@@ -48,14 +48,14 @@ flowchart LR
 - `electron-builder` 설치 패키지에 Native Messaging Host 매니페스트 자동 등록 통합 (macOS `.dmg`/`.app`, Windows NSIS).
 - macOS·Windows 실기기 다중 모니터/HiDPI 테스트 및 MVP 수용 기준 전수 검증.
 
-### Milestone 4: AI 브리지 1단계 (Claude Code + 로컬 MCP)
-- 검토 세션 ↔ 프로젝트 경로·Claude Code 세션 ID 명시적 연결 UI + `claude -p --resume <session-id>` 공식 연동.
+### Milestone 4: AI 브리지 1단계 (Orca + 로컬 MCP)
+- 실행 중인 Orca 에이전트를 선택해 검토 묶음 전송.
 - 에이전트 생성 시 자동 등록용 경량 CLI/Hook(`hrb register`).
 - 옵트인 로컬 MCP 서버(`html-review-bridge-mcp`: 세션/코멘트/캡처 조회 및 `resolve_comment`).
 
 ### Milestone 5: 멀티 에이전트 & 편의 확장
 - 공식 CLI/SDK 어댑터 확장 (`Codex CLI`, `Antigravity` 등) + 선택 요소 즉시 질의 팝업(새 대화 명시, 실패 시 복사/묶음 폴백).
-- Filee식 파일 드롭 트리거(HTML 파일을 칩/트레이에 드롭하면 기본 브라우저로 열면서 세션 즉시 시작).
+- Filee식 파일 드롭 트리거와 로컬 HTML 검토 창 (구현). 요소 선택 사용량을 확인한 뒤 확장 연결 복구와 스토어 배포를 결정한다.
 - Firefox 확장 포팅 검토.
 
 ---

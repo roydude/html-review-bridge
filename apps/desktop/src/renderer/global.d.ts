@@ -2,16 +2,15 @@ import type {
   AppLanguage,
   CommentRecord,
   CommentStatus,
-  CommentTag,
   ExportBundle,
   ExportOptions,
   Rect,
   ReviewSession
 } from '@html-review-bridge/core';
 import type { ScreenCommentInput } from '../main/screen-comment.js';
+import type { OpenHtmlResult, ViewerMode, ViewerToolbarState } from '../main/viewer.js';
 
 export type HubMode = 'floating' | 'docked-right';
-export type PostSendAction = 'verify' | 'resolve' | 'keep';
 export type SubmitKeyMode = 'enter' | 'mod_enter';
 
 export interface UpdateInfo {
@@ -32,17 +31,15 @@ export interface DesktopState {
     theme: 'light' | 'dark';
     language: AppLanguage;
     hubMode: HubMode;
-    postSendAction: PostSendAction;
     submitKey: SubmitKeyMode;
     lastOrcaSessionId?: string | null;
     ocrEnabled: boolean;
-    excludeAbsolutePaths: boolean;
     exportRootDir: string;
     autoCleanupExports: boolean;
-    autoResolveOnSend: boolean;
   };
   shortcutRegistered: boolean;
   extensionConnected: boolean;
+  viewerOpen: boolean;
   screenPermission: 'granted' | 'denied' | 'not-determined' | 'unknown';
   permissionPromptReason?: 'updated' | 'first_launch' | null;
   appVersion: string;
@@ -75,14 +72,12 @@ declare global {
       saveScreenComment: (payload: ScreenCommentInput) => Promise<{ ok: boolean; comment?: CommentRecord }>;
       addTextComment: (payload: {
         body: string;
-        tag: CommentTag;
         referenceImageDataUrls?: string[];
       }) => Promise<{ ok: boolean; comment?: CommentRecord }>;
       updateComment: (
         commentId: string,
         patch: {
           body?: string;
-          tag?: CommentTag;
           referenceImageDataUrls?: string[];
           removeCapture?: boolean;
           clearAttachments?: boolean;
@@ -90,19 +85,24 @@ declare global {
       ) => Promise<CommentRecord | null>;
       getCaptureDataUrl: (commentId: string) => Promise<CapturePreviewResult>;
       openSettings: () => Promise<boolean>;
-      attachFile: (filePath: string) => Promise<ReviewSession | null>;
-      pickLocalFile: () => Promise<ReviewSession | null>;
+      openDroppedHtml: (file: File) => Promise<OpenHtmlResult>;
+      pickHtmlFile: () => Promise<OpenHtmlResult | null>;
+      openSessionFile: () => Promise<OpenHtmlResult>;
+      locateComment: (commentId: string) => Promise<OpenHtmlResult>;
+      getViewerState: () => Promise<ViewerToolbarState>;
+      setViewerMode: (mode: ViewerMode) => Promise<void>;
+      reloadViewer: () => Promise<void>;
+      openViewerInBrowser: () => Promise<string>;
+      showDrawer: (view: 'list' | 'send') => Promise<void>;
       updateStatus: (commentId: string, status: CommentStatus) => Promise<CommentRecord | null>;
       resolveAllOpen: () => Promise<{ count: number }>;
-      newSession: () => Promise<ReviewSession>;
+      newSession: () => Promise<ReviewSession | null>;
       deleteComment: (commentId: string) => Promise<boolean>;
-      copyAllMarkdown: (payload?: { options?: ExportOptions; postSendAction?: PostSendAction; autoResolve?: boolean } | ExportOptions) =>
-        Promise<{ ok: boolean; count?: number; outputDir?: string }>;
+      copyAllMarkdown: (options?: ExportOptions) => Promise<{ ok: boolean; count?: number; outputDir?: string }>;
       copySingleComment: (commentId: string) => Promise<{ ok: boolean; hasImage?: boolean; outputDir?: string }>;
       copySingleImage: (commentId: string) => Promise<{ ok: boolean }>;
       previewExport: (options?: ExportOptions) => Promise<ExportBundle | null>;
-      exportFolder: (payload?: { options?: ExportOptions; pickCustomDir?: boolean; postSendAction?: PostSendAction; autoResolve?: boolean }) => Promise<{ outputDir: string } | null>;
-      exportZip: (payload?: { options?: ExportOptions; postSendAction?: PostSendAction; autoResolve?: boolean }) => Promise<{ zipPath: string } | null>;
+      exportFolder: (options?: ExportOptions) => Promise<{ outputDir: string } | null>;
       pickExportRoot: () => Promise<DesktopState['settings'] | null>;
       cleanupExportsNow: () => Promise<{ removedCount: number }>;
       listOrcaAgents: () => Promise<{
@@ -121,24 +121,12 @@ declare global {
         }>;
         reason?: string;
       }>;
-      pickProjectDir: () => Promise<string | null>;
       sendToOrca: (payload: {
         orcaSessionId: string;
         kind: 'chat' | 'terminal';
         terminalHandle?: string | null;
-        options?: ExportOptions;
         customNote?: string;
-        postSendAction?: PostSendAction;
-        autoResolve?: boolean;
       }) => Promise<{ ok: boolean; message: string; bundleDir: string }>;
-      sendToClaude: (payload: {
-        projectPath: string;
-        sessionId?: string;
-        options?: ExportOptions;
-        customNote?: string;
-        postSendAction?: PostSendAction;
-        autoResolve?: boolean;
-      }) => Promise<{ ok: boolean; message: string; bundleDir: string; isNewConversation?: boolean }>;
       getMcpConfig: () => Promise<{ scriptPath: string; configJson: string }>;
       copyText: (text: string) => Promise<boolean>;
       updateSettings: (patch: Record<string, unknown>) => Promise<{ settings: DesktopState['settings']; shortcutRegistered: boolean }>;
@@ -157,6 +145,7 @@ declare global {
       dragHubEnd: () => Promise<boolean>;
       minimizeHubToTray: () => Promise<boolean>;
       hideOnboarding: () => Promise<void>;
+      onDrawerRequest: (cb: (view: 'list' | 'send' | 'close') => void) => () => void;
       onStateUpdated: (cb: () => void) => () => void;
     };
   }

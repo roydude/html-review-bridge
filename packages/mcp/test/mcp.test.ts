@@ -54,7 +54,6 @@ describe('LocalReviewRepository (local stdio MCP backend)', () => {
             captureSource: 'screen_overlay',
             targetType: 'area',
             status: 'open',
-            tag: 'layout',
             body: '노치에 가리지 않게 내려주세요',
             documentHashAtCreation: 'abc123',
             capture: { contextPngPath: 'c1-context.png', width: 100, height: 60 },

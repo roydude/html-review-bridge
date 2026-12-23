@@ -1,6 +1,7 @@
 import {
   buildElementAnchor,
   buildExportBundle,
+  collectReanchorCandidates,
   generateSingleCommentMarkdown,
   inferSectionFromElement,
   isStableId,
@@ -8,8 +9,6 @@ import {
   resolveReanchor,
   type AppLanguage,
   type CommentRecord,
-  type CommentTag,
-  type ReanchorCandidate,
   type ReviewSession
 } from '@html-review-bridge/core';
 
@@ -26,7 +25,6 @@ import {
       passthrough: 'Page Interact (Passthrough)',
       passthroughGuide: 'Release Alt/Option to return to comment mode',
       placeholder: 'Describe what should change...',
-      tags: { copy: 'Copy', layout: 'Layout', data: 'Data', question: 'Question' },
       copySingle: 'Copy Element',
       cancel: 'Cancel',
       save: 'Save',
@@ -43,7 +41,6 @@ import {
       passthrough: '페이지 조작 (패스스루)',
       passthroughGuide: 'Alt/Option을 놓으면 코멘트 모드로 복귀합니다',
       placeholder: '수정할 내용을 입력해 주세요...',
-      tags: { copy: '문구', layout: '레이아웃', data: '데이터', question: '질문' },
       copySingle: '이 요소만 복사',
       cancel: '취소',
       save: '저장',
@@ -122,13 +119,7 @@ import {
       font-family: inherit; font-size: 13px; color: #0f172a; outline: none; background: rgba(255, 255, 255, 0.9);
     }
     .composer textarea:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
-    .tags { display: flex; gap: 5px; margin: 8px 0 10px; }
-    .tag-btn {
-      border: 1px solid rgba(15, 23, 42, 0.12); background: rgba(15, 23, 42, 0.05);
-      color: #475569; font-size: 11px; padding: 3px 8px; border-radius: 999px; cursor: pointer;
-    }
-    .tag-btn.active { border-color: #2563eb; background: rgba(37, 99, 235, 0.12); color: #2563eb; font-weight: 600; }
-    .actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .actions { display: flex; margin-top: 10px; justify-content: space-between; align-items: center; gap: 6px; }
     .btn {
       border: 1px solid rgba(15, 23, 42, 0.12); background: rgba(15, 23, 42, 0.05);
       color: #0f172a; font-size: 12px; font-weight: 550; padding: 5px 10px; border-radius: 999px; cursor: pointer;
@@ -172,12 +163,6 @@ import {
     <div class="composer" id="composer">
       <div class="composer-target" id="composerTarget"></div>
       <textarea id="composerInput" placeholder="${EXT_COPY.placeholder}"></textarea>
-      <div class="tags" id="tags">
-        <button class="tag-btn active" data-tag="copy" type="button">${EXT_COPY.tags.copy}</button>
-        <button class="tag-btn" data-tag="layout" type="button">${EXT_COPY.tags.layout}</button>
-        <button class="tag-btn" data-tag="data" type="button">${EXT_COPY.tags.data}</button>
-        <button class="tag-btn" data-tag="question" type="button">${EXT_COPY.tags.question}</button>
-      </div>
       <div class="actions">
         <button class="btn" id="copySingleBtn" type="button">${EXT_COPY.copySingle}</button>
         <div style="display:flex; gap:6px;">
@@ -215,7 +200,6 @@ import {
   let hoveredEl: Element | null = null;
   let dragging = false;
   let dragStart: { x: number; y: number } | null = null;
-  let selectedTag: CommentTag = 'copy';
   let pendingDraft: {
     targetType: 'element' | 'area';
     element: Element | null;
@@ -300,32 +284,11 @@ import {
     setTimeout(() => composerInput.focus(), 10);
   }
 
-  function collectReanchorCandidates(tagName: string): { candidate: ReanchorCandidate; el: Element }[] {
-    const els = Array.from(document.querySelectorAll(tagName || '*')).slice(0, 400);
-    return els.map((el, idx) => {
-      const anchor = buildElementAnchor(el);
-      return {
-        el,
-        candidate: {
-          candidateId: `cand_${idx}`,
-          sectionContext: inferSectionFromElement(el),
-          stableId: anchor.stableId,
-          stableAttributes: anchor.stableAttributes,
-          cssPath: anchor.cssPath,
-          sectionRelativeCssPath: anchor.sectionRelativeCssPath,
-          tagName: anchor.tagName,
-          textQuote: anchor.textQuote,
-          sectionRelativeRect: null
-        }
-      };
-    });
-  }
-
   function reanchorAllComments(): void {
     let changed = false;
     comments = comments.map((c) => {
       if (c.captureSource !== 'dom_booster' || !c.elementAnchor || c.status === 'resolved') return c;
-      const pool = collectReanchorCandidates(c.elementAnchor.tagName);
+      const pool = collectReanchorCandidates(c.elementAnchor);
       const res = resolveReanchor(
         { sectionContext: c.sectionContext ?? null, elementAnchor: c.elementAnchor },
         pool.map((p) => p.candidate)
@@ -383,7 +346,6 @@ import {
       captureSource: 'dom_booster',
       targetType: pendingDraft.targetType,
       status: 'open',
-      tag: selectedTag,
       body,
       documentHashAtCreation: null,
       sectionContext: el ? inferSectionFromElement(el) : null,
@@ -456,26 +418,18 @@ import {
   }
 
   /* Shadow DOM Events */
-  shadow.getElementById('tags')?.querySelectorAll('.tag-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      shadow.getElementById('tags')?.querySelectorAll('.tag-btn').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      selectedTag = (btn as HTMLButtonElement).dataset.tag as CommentTag;
-    });
-  });
-
   shadow.getElementById('cancelBtn')?.addEventListener('click', closeComposer);
   shadow.getElementById('saveBtn')?.addEventListener('click', () => void saveDraft());
   shadow.getElementById('copySingleBtn')?.addEventListener('click', () => {
     const comment = buildDraftComment(composerInput.value.trim());
     if (!comment) return;
-    const md = generateSingleCommentMarkdown(getSessionMeta(), comment, true, null, LANG);
+    const md = generateSingleCommentMarkdown(getSessionMeta(), comment, null, LANG);
     navigator.clipboard?.writeText(md).catch(() => {});
     closeComposer();
   });
 
   shadow.getElementById('pillCopyBtn')?.addEventListener('click', () => {
-    const bundle = buildExportBundle(getSessionMeta(), comments, { excludeAbsolutePaths: true, language: LANG });
+    const bundle = buildExportBundle(getSessionMeta(), comments, { language: LANG });
     navigator.clipboard?.writeText(bundle.reviewMd).catch(() => {});
   });
 

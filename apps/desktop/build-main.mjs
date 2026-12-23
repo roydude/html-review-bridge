@@ -32,6 +32,12 @@ await Promise.all([
   }),
   build({
     ...shared,
+    entryPoints: [path.join(dir, 'src/preload/viewer.ts')],
+    outfile: path.join(dir, 'dist/preload/viewer.cjs'),
+    format: 'cjs'
+  }),
+  build({
+    ...shared,
     entryPoints: [path.join(dir, 'src/native-host/host.ts')],
     outfile: path.join(dir, 'dist/native-host/host.cjs'),
     format: 'cjs',
