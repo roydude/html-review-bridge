@@ -2,6 +2,19 @@
 
 All notable changes to **HTML Review Bridge** are documented in this file.
 
+## [v1.1.4] - 2026-12-23
+
+Launch at login, faster screen comments with multiple capture areas, and macOS reliability fixes.
+
+### Improvements & Fixes
+
+- **Launch at Login:** The app now starts automatically after you restart your computer and sign in, with an On/Off control in Settings. The choice is kept across app updates, and an item turned off in macOS Login Items or Windows Startup Apps stays off.
+- **Faster Screen Comments:** Comments are saved and the overlay closes before OCR runs. Recognized text is added to the capture afterwards.
+- **Multiple Capture Areas:** One comment can include several numbered areas, shown in the drawer, lightbox, and exported Markdown and JSON.
+- **Page Context:** On macOS, captures look up the active browser tab when available and link existing local HTML files. Credentials, query strings, fragments, and absolute home paths are removed by default.
+- **macOS Screen Recording Registration:** The app registers itself in the Screen Recording list before System Settings opens, so it appears there right after Reset & Re-grant.
+- **Orca Target Selector:** Replaced the native select, which could fail to open inside the floating HUD, with a custom dropdown that supports keyboard navigation.
+
 ## [v1.1.3] - 2026-12-16
 
 Reliability and onboarding release adding macOS Screen Recording permission recovery, a lightweight telemetry-free update checker, and clearer installation docs.

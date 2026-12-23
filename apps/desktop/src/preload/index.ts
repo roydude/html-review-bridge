@@ -63,6 +63,8 @@ contextBridge.exposeInMainWorld('hrb', {
   }) => ipcRenderer.invoke('hrb:send-to-claude', payload),
   getMcpConfig: () => ipcRenderer.invoke('hrb:get-mcp-config'),
   copyText: (text: string) => ipcRenderer.invoke('hrb:copy-text', text),
+  getLaunchAtLogin: () => ipcRenderer.invoke('hrb:get-launch-at-login'),
+  setLaunchAtLogin: (enabled: boolean) => ipcRenderer.invoke('hrb:set-launch-at-login', enabled),
   updateSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke('hrb:update-settings', patch),
   openScreenPermissionSettings: () => ipcRenderer.invoke('hrb:open-screen-permission-settings'),
   resetScreenPermission: (payload?: { fromOverlay?: boolean }) =>

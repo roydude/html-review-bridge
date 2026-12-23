@@ -36,6 +36,9 @@ export interface DesktopSettings {
   submitKey: SubmitKeyMode;
   lastOrcaSessionId?: string | null;
   lastSeenBuildFingerprint?: string | null;
+  launchAtLogin: boolean;
+  /** Build that last registered the login item; see reconcileLaunchAtLogin. */
+  launchAtLoginBuild?: string | null;
   ocrEnabled: boolean;
   excludeAbsolutePaths: boolean;
   exportRootDir: string;
@@ -68,6 +71,8 @@ function createDefaultState(dataDir: string): PersistedState {
       submitKey: 'enter',
       lastOrcaSessionId: null,
       lastSeenBuildFingerprint: null,
+      launchAtLogin: true,
+      launchAtLoginBuild: null,
       ocrEnabled: true,
       excludeAbsolutePaths: true,
       exportRootDir: path.join(dataDir, 'exports'),

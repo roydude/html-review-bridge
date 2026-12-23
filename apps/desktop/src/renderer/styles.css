@@ -1139,6 +1139,11 @@ html, body, #root {
   color: var(--hud-text);
 }
 
+.lang-switch-btn:disabled {
+  color: var(--hud-text-3);
+  cursor: default;
+}
+
 .lang-switch-btn.active {
   background: var(--cobalt);
   color: #fff;
