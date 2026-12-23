@@ -1,33 +1,12 @@
 import type {
   AppLanguage,
   CommentRecord,
-  CommentTag,
   ExportBundle,
   ExportOptions,
   ReviewSession,
   ScreenOverlayContext
 } from './types.js';
 import { deriveRelativePath, fileUrlToLocalPath, sanitizePageUrl, sanitizeTextPaths, sanitizeWindowTitle } from './sanitizer.js';
-
-const TAG_LABELS: Record<AppLanguage, Record<CommentTag, string>> = {
-  en: {
-    copy: 'Copy',
-    layout: 'Layout',
-    data: 'Data',
-    question: 'Question'
-  },
-  ko: {
-    copy: '문구',
-    layout: '레이아웃',
-    data: '데이터',
-    question: '질문'
-  }
-};
-
-function formatTag(tag: CommentTag | null | undefined, lang: AppLanguage): string {
-  if (!tag) return lang === 'ko' ? '일반' : 'General';
-  return TAG_LABELS[lang][tag];
-}
 
 function formatSourceLabel(comment: CommentRecord, lang: AppLanguage): string {
   if (comment.captureSource === 'dom_booster') {
@@ -116,7 +95,6 @@ export function selectExportComments(
 export function generateSingleCommentMarkdown(
   session: ReviewSession,
   comment: CommentRecord,
-  excludeAbsolutePaths = true,
   captureFilePath?: string | null,
   language: AppLanguage = 'en'
 ): string {
@@ -129,7 +107,7 @@ export function generateSingleCommentMarkdown(
   };
   const sc = comment.screenContext && exportScreenContext(comment.screenContext, session);
   const displayPath = sc?.relativePathHint || sc?.pageUrl ||
-    (!excludeAbsolutePaths && session.canonicalPath) || relPath || sanitizePageUrl(session.pageUrl) || session.title;
+    relPath || sanitizePageUrl(session.pageUrl) || session.title;
   const sectionLabel = formatSectionLabel(comment, language);
 
   const lines = [
@@ -174,10 +152,10 @@ export function generateSingleCommentMarkdown(
   }
 
   const raw = lines.join('\n');
-  const sanitized = excludeAbsolutePaths ? sanitizeTextPaths(raw, pathCtx) : raw;
+  const sanitized = sanitizeTextPaths(raw, pathCtx);
   const capturePath = captureFilePath?.trim();
   if (capturePath) {
-    const image = excludeAbsolutePaths && /^(?:[a-z]:)?[\\/]/i.test(capturePath)
+    const image = /^(?:[a-z]:)?[\\/]/i.test(capturePath)
       ? capturePath.split(/[\\/]/).pop()
       : capturePath;
     return `${sanitized}\n- ${ko ? '캡처 이미지' : 'Screenshot'}: \`${image}\``;
@@ -192,7 +170,6 @@ export function buildExportBundle(
 ): ExportBundle {
   const language: AppLanguage = options.language ?? 'en';
   const ko = language === 'ko';
-  const excludeAbsolutePaths = options.excludeAbsolutePaths ?? true;
   const includeAgentInstructions = options.includeAgentInstructions ?? true;
   const exportedAt = options.exportedAt ?? new Date().toISOString();
 
@@ -221,14 +198,13 @@ export function buildExportBundle(
   });
 
   const docTitle = session.fileName || session.title;
-  const displayPath = excludeAbsolutePaths ? relPath : (session.canonicalPath || relPath);
   const captures = [...new Set(includedComments.flatMap((c) =>
     c.screenContext ? [formatCaptureSummary(c.screenContext)] : []
   ))];
   const pageUrl = sanitizePageUrl(session.pageUrl);
   const sourceLines: string[] = [];
-  if (displayPath) {
-    sourceLines.push(`- **${ko ? '상대 경로' : 'Relative Path'}:** \`${displayPath}\``);
+  if (relPath) {
+    sourceLines.push(`- **${ko ? '상대 경로' : 'Relative Path'}:** \`${relPath}\``);
     if (session.contentHash) {
       sourceLines.push(`- **${ko ? '문서 지문' : 'Document Fingerprint'} (SHA-256):** \`${session.contentHash.slice(0, 12)}\``);
     }
@@ -287,7 +263,7 @@ export function buildExportBundle(
     const statusNote =
       c.status === 'needs_reconfirm' ? (ko ? ' [재확인 필요]' : ' [Needs Reconfirm]') : '';
     mdLines.push(
-      `## #${c.number} [${formatSourceLabel(c, language)} · ${formatTag(c.tag, language)}] ${formatSectionLabel(c, language)}${statusNote}`
+      `## #${c.number} [${formatSourceLabel(c, language)}] ${formatSectionLabel(c, language)}${statusNote}`
     );
     mdLines.push('');
     mdLines.push(`- **${ko ? '코멘트' : 'Comment'}:** ${c.body.trim()}`);
@@ -360,23 +336,19 @@ export function buildExportBundle(
     mdLines.push('');
   }
 
-  let reviewMd = mdLines.join('\n');
-  if (excludeAbsolutePaths) {
-    reviewMd = sanitizeTextPaths(reviewMd, pathCtx);
-  }
+  const reviewMd = sanitizeTextPaths(mdLines.join('\n'), pathCtx);
 
   const jsonPayload = {
     schemaVersion: '1.0.0',
     exportedAt,
     language,
     privacy: {
-      absolutePathsExcluded: excludeAbsolutePaths
+      absolutePathsExcluded: true
     },
     document: {
       title: session.title,
       fileName: session.fileName,
       relativePath: relPath,
-      ...(excludeAbsolutePaths ? {} : { canonicalPath: session.canonicalPath }),
       pageUrl,
       contentHash: session.contentHash
     },
@@ -386,7 +358,6 @@ export function buildExportBundle(
       captureSource: c.captureSource,
       targetType: c.targetType,
       status: c.status,
-      tag: c.tag ?? null,
       body: c.body,
       sectionContext: c.sectionContext ?? null,
       elementAnchor: c.elementAnchor ?? null,
@@ -412,7 +383,7 @@ export function buildExportBundle(
   // Sanitize each value before encoding, so decoded filenames cannot break JSON escaping.
   const reviewJson = JSON.stringify(
     jsonPayload,
-    (_key, value) => excludeAbsolutePaths && typeof value === 'string' ? sanitizeTextPaths(value, pathCtx) : value,
+    (_key, value) => typeof value === 'string' ? sanitizeTextPaths(value, pathCtx) : value,
     2
   );
 

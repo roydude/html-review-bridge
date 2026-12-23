@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { CaptureAsset, CommentTag, Rect } from '@html-review-bridge/core';
+import type { CaptureAsset, Rect } from '@html-review-bridge/core';
 import { layoutHint, linkCapturedFile } from './capture-context.js';
 import { cropSnapshotWithContext } from './crop.js';
 import { runLocalOcr } from './ocr.js';
@@ -10,7 +10,6 @@ export interface ScreenCommentInput {
   selectionRect: Rect;
   selectionRects?: Rect[];
   body: string;
-  tag: CommentTag;
   continueAnnotating: boolean;
   referenceImageDataUrls?: string[];
 }
@@ -42,7 +41,6 @@ export function saveScreenComment(
     captureSource: 'screen_overlay',
     targetType: 'area',
     status: 'open',
-    tag: input.tag,
     body: input.body,
     documentHashAtCreation: session.contentHash,
     screenContext: {

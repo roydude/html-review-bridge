@@ -1,7 +1,6 @@
-import type { AppLanguage, CommentTag } from '@html-review-bridge/core';
+import type { AppLanguage } from '@html-review-bridge/core';
 
 export interface RendererCopy {
-  tags: Record<CommentTag, string>;
   permission: {
     granted: string;
     denied: string;
@@ -41,8 +40,13 @@ export interface RendererCopy {
     collapseDrawerTooltip: string;
     collapseDrawerAria: string;
     noLinkedFile: string;
-    linkFileTooltip: string;
-    linkFileBtn: string;
+    openHtmlTooltip: string;
+    openHtmlBtn: string;
+    openSessionFileTooltip: string;
+    openNotHtmlFlash: string;
+    openMissingFlash: string;
+    dropHint: string;
+    locateTooltip: string;
     filters: {
       all: string;
       open: string;
@@ -58,17 +62,8 @@ export interface RendererCopy {
     newSessionFlash: string;
     tabs: {
       orca: string;
-      claude: string;
       bundle: string;
     };
-    excludeAbsPaths: string;
-    postSendLabel: string;
-    postSendVerify: string;
-    postSendVerifyTooltip: string;
-    postSendResolve: string;
-    postSendResolveTooltip: string;
-    postSendKeep: string;
-    postSendKeepTooltip: string;
     customNotePlaceholder: string;
     exportRootLabel: string;
     back: string;
@@ -76,22 +71,15 @@ export interface RendererCopy {
     copyAllFlash: string;
     saveFolderBtn: string;
     saveFolderFlash: string;
-    zipBtn: string;
-    zipFlash: string;
     orcaSelectLabel: string;
     orcaAgentHintTooltip: string;
     refresh: string;
     orcaUnavailable: string;
     orcaEmpty: string;
-    orcaKindChat: string;
-    orcaKindTerminal: string;
+    orcaInChat: string;
+    orcaInTerminal: string;
+    orcaNoAgent: string;
     sendToOrcaTooltip: string;
-    claudeProjectPlaceholder: string;
-    pickFolderBtn: string;
-    claudeSessionPlaceholder: string;
-    claudeResumeBadge: string;
-    claudeNewBadge: string;
-    sendToClaudeTooltip: string;
     inlineNotePlaceholder: string;
     inlineNoteAddedFlash: string;
     attachImageTooltip: string;
@@ -100,6 +88,7 @@ export interface RendererCopy {
     add: string;
     save: string;
     emptyState: (shortcutLabel: string) => string;
+    emptyStateViewer: string;
     sourceScreenCapture: string;
     sourceDocument: string;
     statusNeedsReconfirm: string;
@@ -131,6 +120,38 @@ export interface RendererCopy {
     pillListTooltip: string;
     pillListAria: (count: number) => string;
     pillMinimizeTooltip: string;
+  };
+  viewer: {
+    modeLabel: string;
+    commentMode: string;
+    browseMode: string;
+    commentHint: (shortcut: string) => string;
+    browseHint: (shortcut: string) => string;
+    reload: string;
+    openInBrowser: string;
+    comments: string;
+    send: string;
+    reloadedNotice: string;
+    reloadPendingNotice: string;
+    composerLabel: string;
+    placeholder: string;
+    submitHintEnter: string;
+    submitHintMod: string;
+    cancel: string;
+    close: string;
+    remove: string;
+    resolve: string;
+    waitingBadge: string;
+    save: string;
+    saveFailed: string;
+    targetHidden: (place: string | null) => string;
+    targetLost: string;
+    pinLabel: (num: number, body: string) => string;
+    kinds: Record<
+      | 'area' | 'block' | 'button' | 'cell' | 'graphic' | 'heading' | 'image' | 'input'
+      | 'link' | 'listItem' | 'page' | 'paragraph' | 'table' | 'text',
+      string
+    >;
   };
   settings: {
     intro: string;
@@ -190,12 +211,6 @@ export interface RendererCopy {
 
 export const COPY: Record<AppLanguage, RendererCopy> = {
   en: {
-    tags: {
-      copy: 'Copy',
-      layout: 'Layout',
-      data: 'Data',
-      question: 'Question'
-    },
     permission: {
       granted: 'Granted',
       denied: 'Denied',
@@ -235,8 +250,13 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       collapseDrawerTooltip: 'Collapse list',
       collapseDrawerAria: 'Collapse comment list',
       noLinkedFile: 'No HTML file linked',
-      linkFileTooltip: 'Link a local HTML file to record its relative path on export and watch for file changes',
-      linkFileBtn: 'Link File',
+      openHtmlTooltip: 'Open a local HTML file in the review window. You can also drop a file on the floating bar.',
+      openHtmlBtn: 'Open HTML',
+      openSessionFileTooltip: 'Open in the review window',
+      openNotHtmlFlash: 'Only HTML files (.html, .htm) can be opened',
+      openMissingFlash: 'File not found. It may have been moved or deleted.',
+      dropHint: 'Drop an HTML file to review it',
+      locateTooltip: 'Show on Page',
       filters: {
         all: 'All',
         open: 'Open',
@@ -252,17 +272,8 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       newSessionFlash: 'Started a new review session',
       tabs: {
         orca: 'Orca',
-        claude: 'Claude Code',
         bundle: 'Copy & Save'
       },
-      excludeAbsPaths: 'Exclude absolute paths (filename & relative path only)',
-      postSendLabel: 'After delivery',
-      postSendVerify: 'Verify queue',
-      postSendVerifyTooltip: 'Keep in Verify list until you check the fix yourself',
-      postSendResolve: 'Auto-resolve',
-      postSendResolveTooltip: 'Mark resolved immediately right after sending',
-      postSendKeep: 'Keep open',
-      postSendKeepTooltip: 'Stay Open so it is included in the next send batch',
       customNotePlaceholder: 'Additional instructions (optional) — e.g., keep existing colors, check at 1280px width...',
       exportRootLabel: 'Export folder',
       back: 'Back',
@@ -270,22 +281,15 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       copyAllFlash: 'Copied Markdown + screenshot folder path',
       saveFolderBtn: 'Save Folder',
       saveFolderFlash: 'Saved bundle folder and copied its path',
-      zipBtn: 'ZIP',
-      zipFlash: 'Saved ZIP bundle',
       orcaSelectLabel: 'Select an Orca agent',
       orcaAgentHintTooltip: 'Only terminals currently running an active agent are listed',
       refresh: 'Refresh',
       orcaUnavailable: 'Could not reach Orca CLI. Save a bundle folder and paste its path instead.',
       orcaEmpty: 'No active Orca sessions found.',
-      orcaKindChat: 'Chat',
-      orcaKindTerminal: 'Terminal',
+      orcaInChat: 'Orca chat',
+      orcaInTerminal: 'Orca terminal',
+      orcaNoAgent: 'No agent detected',
       sendToOrcaTooltip: 'Send to Orca',
-      claudeProjectPlaceholder: 'Project folder path',
-      pickFolderBtn: 'Browse',
-      claudeSessionPlaceholder: 'Claude Code session ID (leave empty for new chat)',
-      claudeResumeBadge: 'Resume',
-      claudeNewBadge: 'New Chat',
-      sendToClaudeTooltip: 'Send to Claude Code',
       inlineNotePlaceholder: 'Write a comment without capturing... (Paste ⌘V / Ctrl+V to attach an image)',
       inlineNoteAddedFlash: 'Added comment',
       attachImageTooltip: 'Attach image',
@@ -293,6 +297,7 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       cancel: 'Cancel',
       add: 'Add',
       save: 'Save',
+      emptyStateViewer: 'No comments yet. Click an element or drag an area in the review window.',
       emptyState: (shortcutLabel) => `No comments yet. Press ${shortcutLabel} or click the comment icon above.`,
       sourceScreenCapture: 'Screen Capture',
       sourceDocument: 'Document',
@@ -318,7 +323,7 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       resolveTooltip: 'Mark Verified',
       deleteTooltip: 'Delete',
       deliverBtn: 'Send',
-      deliverTooltip: 'Send comments directly to Orca or Claude Code, or copy and save a review bundle.',
+      deliverTooltip: 'Send comments directly to Orca, or copy and save a review bundle.',
       pillDragTitle: 'Drag to move · Push to right edge to dock',
       dockDragTooltip: 'Pull left to switch to floating mode',
       pillCaptureTooltip: 'Capture Comment',
@@ -326,8 +331,52 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       pillListAria: (count) => `Comments (${count} active)`,
       pillMinimizeTooltip: 'Minimize'
     },
+    viewer: {
+      modeLabel: 'Mouse action',
+      commentMode: 'Comment',
+      browseMode: 'Use Page',
+      commentHint: (shortcut) => `Click an element or drag an area to leave a comment (${shortcut} to use the page)`,
+      browseHint: (shortcut) => `Buttons and links on the page work as usual (${shortcut} to comment)`,
+      reload: 'Reload',
+      openInBrowser: 'Open in Browser',
+      comments: 'Comments',
+      send: 'Send',
+      reloadedNotice: 'The file changed and was reloaded',
+      reloadPendingNotice: 'The file changed. It reloads when you finish this comment.',
+      composerLabel: 'Comment',
+      placeholder: 'Describe what should change...',
+      submitHintEnter: 'Enter to save, Shift+Enter for a new line',
+      submitHintMod: '⌘/Ctrl+Enter to save, Enter for a new line',
+      cancel: 'Cancel',
+      close: 'Close',
+      remove: 'Delete',
+      resolve: 'Mark Verified',
+      waitingBadge: 'Verify',
+      save: 'Save',
+      saveFailed: 'Could not save. Please try again.',
+      targetHidden: (place) =>
+        `This part is not on screen now. Go to ${place ? `"${place}"` : 'the tab or slide it is on'} and its pin will appear.`,
+      targetLost: 'Could not find this part in the changed file. Check the screenshot in the comment list.',
+      pinLabel: (num, body) => `Comment ${num}: ${body}`,
+      kinds: {
+        area: 'Area',
+        block: 'Block',
+        button: 'Button',
+        cell: 'Table cell',
+        graphic: 'Graphic',
+        heading: 'Heading',
+        image: 'Image',
+        input: 'Input',
+        link: 'Link',
+        listItem: 'List item',
+        page: 'Whole page',
+        paragraph: 'Paragraph',
+        table: 'Table',
+        text: 'Text'
+      }
+    },
     settings: {
-      intro: 'No need to change your default browser or open a separate HTML viewer. Review pages in Chrome, Safari, or Edge and press your shortcut to leave comments.',
+      intro: 'Review pages in Chrome, Safari, or Edge and press your shortcut to leave comments. For a local HTML file, drop it on the floating bar to pick elements directly in the review window.',
       languageTitle: 'Language',
       languageDesc: 'Applies to the app UI, menu bar, and exported Markdown.',
       launchAtLoginTitle: 'Launch at Login',
@@ -382,12 +431,6 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
     }
   },
   ko: {
-    tags: {
-      copy: '문구',
-      layout: '레이아웃',
-      data: '데이터',
-      question: '질문'
-    },
     permission: {
       granted: '허용',
       denied: '거부',
@@ -427,8 +470,13 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       collapseDrawerTooltip: '목록 접기',
       collapseDrawerAria: '코멘트 목록 접기',
       noLinkedFile: '연결된 HTML 파일 없음',
-      linkFileTooltip: '검토 중인 로컬 HTML 파일을 연결하면 내보낼 때 파일 경로가 함께 기록되고 변경 감지가 활성화됩니다',
-      linkFileBtn: '파일 연결',
+      openHtmlTooltip: '로컬 HTML 파일을 검토 창에서 엽니다. 플로팅 바에 파일을 끌어 놓아도 됩니다.',
+      openHtmlBtn: 'HTML 열기',
+      openSessionFileTooltip: '검토 창에서 열기',
+      openNotHtmlFlash: 'HTML 파일(.html, .htm)만 열 수 있습니다',
+      openMissingFlash: '파일을 찾을 수 없습니다. 이동했거나 삭제된 파일인지 확인해 주세요.',
+      dropHint: 'HTML 파일을 놓으면 검토 창에서 열립니다',
+      locateTooltip: '위치 보기',
       filters: {
         all: '전체',
         open: '열림',
@@ -444,17 +492,8 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       newSessionFlash: '새 검토 세션을 시작했습니다',
       tabs: {
         orca: 'Orca 전송',
-        claude: 'Claude Code',
         bundle: '복사 · 저장'
       },
-      excludeAbsPaths: '절대 경로 제외 (파일명·상대 경로만 포함)',
-      postSendLabel: '전달 후 처리',
-      postSendVerify: '확인 대기 유지',
-      postSendVerifyTooltip: '수정 결과를 직접 확인하고 완료할 때까지 목록에 남겨둡니다',
-      postSendResolve: '즉시 해결',
-      postSendResolveTooltip: '전달 즉시 해결 완료로 처리하고 목록에서 정리합니다',
-      postSendKeep: '열림 유지',
-      postSendKeepTooltip: '열림 상태를 유지해 다음 전달에도 다시 포함합니다',
       customNotePlaceholder: '추가 지침 (선택) — 예: 기존 컬러는 유지하고 1280px 기준으로 수정해 주세요...',
       exportRootLabel: '저장 루트',
       back: '뒤로',
@@ -462,22 +501,15 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       copyAllFlash: 'Markdown + 캡처 폴더 경로 복사 완료',
       saveFolderBtn: '폴더 저장',
       saveFolderFlash: '시점별 폴더 저장 및 경로 복사 완료',
-      zipBtn: 'ZIP',
-      zipFlash: 'ZIP 묶음 저장 완료',
       orcaSelectLabel: '전송할 Orca 에이전트 선택',
       orcaAgentHintTooltip: '에이전트를 실행 중인 터미널만 조회됩니다',
       refresh: '새로고침',
       orcaUnavailable: '실행 중인 Orca CLI에 연결하지 못했습니다. 폴더 저장 후 경로를 붙여 넣어 전달해 주세요.',
       orcaEmpty: '감지된 Orca 세션이 없습니다.',
-      orcaKindChat: '채팅',
-      orcaKindTerminal: '터미널',
+      orcaInChat: 'Orca 채팅',
+      orcaInTerminal: 'Orca 터미널',
+      orcaNoAgent: '에이전트 확인 안 됨',
       sendToOrcaTooltip: 'Orca로 보내기',
-      claudeProjectPlaceholder: '프로젝트 폴더 경로',
-      pickFolderBtn: '폴더 선택',
-      claudeSessionPlaceholder: 'Claude Code 세션 ID (비워두면 새 대화)',
-      claudeResumeBadge: '세션 재개',
-      claudeNewBadge: '새 대화',
-      sendToClaudeTooltip: 'Claude Code로 보내기',
       inlineNotePlaceholder: '캡처 없이 남길 코멘트를 입력해 주세요... (⌘V / Ctrl+V로 사진 붙여넣기 가능)',
       inlineNoteAddedFlash: '코멘트를 추가했습니다',
       attachImageTooltip: '사진 첨부',
@@ -485,6 +517,7 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       cancel: '취소',
       add: '추가',
       save: '저장',
+      emptyStateViewer: '코멘트가 없습니다. 검토 창에서 요소를 클릭하거나 영역을 드래그해 남겨보세요.',
       emptyState: (shortcutLabel) => `코멘트가 없습니다. 단축키(${shortcutLabel}) 또는 우측 상단 코멘트 추가 버튼으로 남겨보세요.`,
       sourceScreenCapture: '화면 캡처',
       sourceDocument: '문서',
@@ -510,7 +543,7 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       resolveTooltip: '확인 완료',
       deleteTooltip: '삭제',
       deliverBtn: '전달하기',
-      deliverTooltip: 'Orca, Claude에게 코멘트를 바로 전달하거나, 내용을 복사/저장해서 직접 전달할 수도 있어요.',
+      deliverTooltip: 'Orca로 코멘트를 바로 전달하거나, 내용을 복사/저장해서 직접 전달할 수도 있어요.',
       pillDragTitle: '드래그해서 이동 · 화면 우측 끝으로 밀면 사이드 도킹',
       dockDragTooltip: '왼쪽으로 잡아 끌면 플로팅 모드로 전환',
       pillCaptureTooltip: '화면 코멘트',
@@ -518,8 +551,52 @@ export const COPY: Record<AppLanguage, RendererCopy> = {
       pillListAria: (count) => `코멘트 목록 (${count}건)`,
       pillMinimizeTooltip: '최소화'
     },
+    viewer: {
+      modeLabel: '마우스 동작',
+      commentMode: '코멘트 남기기',
+      browseMode: '페이지 조작',
+      commentHint: (shortcut) => `요소를 클릭하거나 영역을 드래그해 코멘트를 남기세요 (${shortcut}: 페이지 조작)`,
+      browseHint: (shortcut) => `페이지의 버튼과 링크를 평소처럼 쓸 수 있습니다 (${shortcut}: 코멘트 남기기)`,
+      reload: '새로고침',
+      openInBrowser: '브라우저에서 열기',
+      comments: '코멘트 목록',
+      send: '전달하기',
+      reloadedNotice: '파일이 수정되어 다시 불러왔습니다',
+      reloadPendingNotice: '파일이 수정되었습니다. 작성 중인 코멘트를 마치면 다시 불러옵니다.',
+      composerLabel: '코멘트',
+      placeholder: '수정할 내용을 입력해 주세요...',
+      submitHintEnter: 'Enter 저장, Shift+Enter 줄바꿈',
+      submitHintMod: '⌘/Ctrl+Enter 저장, Enter 줄바꿈',
+      cancel: '취소',
+      close: '닫기',
+      remove: '삭제',
+      resolve: '확인 완료',
+      waitingBadge: '확인 대기',
+      save: '저장',
+      saveFailed: '저장하지 못했습니다. 다시 시도해 주세요.',
+      targetHidden: (place) =>
+        `지금 화면에 보이지 않는 부분입니다. ${place ? `"${place}" 화면으로` : '해당 탭이나 슬라이드로'} 이동하면 핀이 나타납니다.`,
+      targetLost: '수정된 파일에서 이 부분을 찾지 못했습니다. 코멘트 목록의 캡처를 확인해 주세요.',
+      pinLabel: (num, body) => `${num}번 코멘트: ${body}`,
+      kinds: {
+        area: '영역',
+        block: '영역',
+        button: '버튼',
+        cell: '표 셀',
+        graphic: '그래픽',
+        heading: '제목',
+        image: '이미지',
+        input: '입력란',
+        link: '링크',
+        listItem: '목록 항목',
+        page: '페이지 전체',
+        paragraph: '문단',
+        table: '표',
+        text: '텍스트'
+      }
+    },
     settings: {
-      intro: 'HTML 기본 실행 앱을 바꿀 필요가 없습니다. 평소 쓰던 브라우저에서 문서를 보다가 단축키로 바로 코멘트를 남기세요.',
+      intro: '평소 쓰던 브라우저에서 문서를 보다가 단축키로 바로 코멘트를 남기세요. 로컬 HTML 파일은 플로팅 바에 끌어 놓으면 검토 창에서 요소를 직접 클릭해 코멘트를 남길 수 있습니다.',
       languageTitle: '언어 / Language',
       languageDesc: '앱 화면, 상단 메뉴 바, 내보내기 Markdown 언어를 변경합니다.',
       launchAtLoginTitle: '로그인 시 자동 실행',

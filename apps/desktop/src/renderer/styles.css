@@ -646,14 +646,6 @@ html, body, #root {
   box-shadow: 0 0 0 2px var(--cobalt-soft);
 }
 
-.hud-select-value {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .hud-select-chevron {
   flex-shrink: 0;
   color: var(--hud-text-3);
@@ -729,45 +721,55 @@ html, body, #root {
   color: var(--cobalt);
 }
 
-.hud-select-option-label {
+.orca-target {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
+}
+
+.orca-target-icons {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+.orca-target-logo {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.orca-target-logo img { width: 16px; height: 16px; object-fit: contain; }
+
+.orca-target-kind { color: var(--hud-text-3); }
+
+.orca-target-text {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 400;
+}
+
+.orca-target-text > * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.orca-target-text strong {
+  flex-shrink: 0;
+  max-width: 45%;
+  font-weight: 650;
+}
+
 .hud-select-option-check {
   flex-shrink: 0;
   color: var(--cobalt);
-}
-
-.seg-mini {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--hud-chip-bg);
-  border: 1px solid var(--hud-border);
-  gap: 2px;
-}
-
-.seg-mini button {
-  border: none;
-  background: transparent;
-  color: var(--hud-text-2);
-  font-family: var(--font-sans);
-  font-size: 10.5px;
-  font-weight: 550;
-  padding: 2px 8px;
-  border-radius: 999px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.seg-mini button.active {
-  background: var(--cobalt);
-  color: #fff;
 }
 
 .width-pill {
@@ -1067,6 +1069,17 @@ html, body, #root {
   transform: translateY(-50%) translateX(0);
 }
 
+[data-tooltip][data-tooltip-pos="right"]::after {
+  left: calc(100% + 7px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%) translateX(-3px);
+}
+
+[data-tooltip][data-tooltip-pos="right"]:hover::after {
+  transform: translateY(-50%) translateX(0);
+}
+
 [data-tooltip][data-tooltip-wrap="true"]::after {
   white-space: normal;
   width: max-content;
@@ -1218,3 +1231,51 @@ html, body, #root {
   white-space: pre-wrap;
   margin: 0;
 }
+
+/* Review window toolbar */
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--hud-divider);
+  background: var(--hud-bg-strong);
+  user-select: none;
+}
+
+html[data-hud-theme="dark"] .viewer-bar { background: #181b22; }
+
+.viewer-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hud-text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-hint.notice { color: var(--cobalt); font-weight: 600; }
+
+.file-link {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--hud-text);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.file-link:hover { color: var(--cobalt); text-decoration: underline; }
+
+.drop-active .pill-bar,
+.drop-active .dock-tab,
+.drop-active .drawer-shell { outline: 2px solid var(--cobalt); }
+
+.drop-hint { background: var(--cobalt); color: #fff; }

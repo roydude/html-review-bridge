@@ -30,7 +30,6 @@ export interface AgentSendResult {
   ok: boolean;
   message: string;
   bundleDir: string;
-  isNewConversation?: boolean;
 }
 
 export function resolveOrcaExecutable(): string | null {
@@ -46,18 +45,6 @@ export function resolveOrcaExecutable(): string | null {
     return 'orca.exe';
   }
   return 'orca-ide';
-}
-
-export function resolveClaudeExecutable(): string {
-  const candidates = [
-    path.join(os.homedir(), '.local/bin/claude'),
-    '/opt/homebrew/bin/claude',
-    '/usr/local/bin/claude'
-  ];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
-  }
-  return 'claude';
 }
 
 function buildExecEnv(): NodeJS.ProcessEnv {
@@ -429,56 +416,6 @@ export async function sendBundleToOrca(params: {
     return {
       ok: false,
       message: formatOrcaSendError(err, language),
-      bundleDir: params.bundleDir
-    };
-  }
-}
-
-export async function sendBundleToClaudeCode(params: {
-  projectPath: string;
-  sessionId?: string;
-  bundleDir: string;
-  commentCount: number;
-  customNote?: string;
-  language?: AppLanguage;
-}): Promise<AgentSendResult> {
-  const language: AppLanguage = params.language ?? 'en';
-  const ko = language === 'ko';
-  const claudeBin = resolveClaudeExecutable();
-  const prompt = buildAgentHandoffPrompt(params.bundleDir, params.commentCount, params.customNote, language);
-  const trimmedSession = params.sessionId?.trim() || '';
-  const isNewConversation = !trimmedSession;
-
-  const args = trimmedSession
-    ? ['-p', '--resume', trimmedSession, prompt]
-    : ['-p', prompt];
-
-  try {
-    await execFileAsync(claudeBin, args, {
-      cwd: params.projectPath || os.homedir(),
-      timeout: 60000,
-      maxBuffer: 4 * 1024 * 1024,
-      env: buildExecEnv()
-    });
-    return {
-      ok: true,
-      isNewConversation,
-      message: ko
-        ? isNewConversation
-          ? 'Claude Code 새 대화로 검토 묶음을 전달했습니다.'
-          : `Claude Code 세션(${trimmedSession.slice(0, 8)}...)으로 검토 묶음을 전달했습니다.`
-        : isNewConversation
-        ? 'Sent review bundle to a new Claude Code conversation.'
-        : `Sent review bundle to Claude Code session (${trimmedSession.slice(0, 8)}...).`,
-      bundleDir: params.bundleDir
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      isNewConversation,
-      message: ko
-        ? `Claude Code 실행 실패 (${err instanceof Error ? err.message : 'CLI 미설치 또는 세션 오류'}). 번들 경로를 클립보드에 복사했습니다.`
-        : `Failed to run Claude Code (${err instanceof Error ? err.message : 'CLI missing or session error'}). Bundle path copied to clipboard.`,
       bundleDir: params.bundleDir
     };
   }

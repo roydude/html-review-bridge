@@ -48,7 +48,6 @@ export function createReviewMcpServer(dataDir?: string): McpServer {
       }
 
       const bundle = buildExportBundle(found.session, found.comments, {
-        excludeAbsolutePaths: true,
         includeSent,
         includeResolved
       });

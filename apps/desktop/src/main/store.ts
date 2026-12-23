@@ -8,7 +8,6 @@ import {
   type CaptureAsset,
   type CommentRecord,
   type CommentStatus,
-  type CommentTag,
   type ScreenOverlayContext,
   type ReviewSession
 } from '@html-review-bridge/core';
@@ -24,7 +23,6 @@ export interface ExportedBundleRecord {
 }
 
 export type HubMode = 'floating' | 'docked-right';
-export type PostSendAction = 'verify' | 'resolve' | 'keep';
 export type SubmitKeyMode = 'enter' | 'mod_enter';
 
 export interface DesktopSettings {
@@ -32,7 +30,6 @@ export interface DesktopSettings {
   theme: 'light' | 'dark';
   language: AppLanguage;
   hubMode: HubMode;
-  postSendAction: PostSendAction;
   submitKey: SubmitKeyMode;
   lastOrcaSessionId?: string | null;
   lastSeenBuildFingerprint?: string | null;
@@ -40,10 +37,8 @@ export interface DesktopSettings {
   /** Build that last registered the login item; see reconcileLaunchAtLogin. */
   launchAtLoginBuild?: string | null;
   ocrEnabled: boolean;
-  excludeAbsolutePaths: boolean;
   exportRootDir: string;
   autoCleanupExports: boolean;
-  autoResolveOnSend: boolean;
 }
 
 export interface PersistedState {
@@ -67,17 +62,14 @@ function createDefaultState(dataDir: string): PersistedState {
       theme: 'light',
       language: 'en',
       hubMode: 'floating',
-      postSendAction: 'verify',
       submitKey: 'enter',
       lastOrcaSessionId: null,
       lastSeenBuildFingerprint: null,
       launchAtLogin: true,
       launchAtLoginBuild: null,
       ocrEnabled: true,
-      excludeAbsolutePaths: true,
       exportRootDir: path.join(dataDir, 'exports'),
-      autoCleanupExports: true,
-      autoResolveOnSend: false
+      autoCleanupExports: true
     }
   };
 }
@@ -213,9 +205,16 @@ export class ReviewStore {
     return found;
   }
 
+  /** Several reviews can share one file. Continue the active one, or else the latest. */
+  private findLocalFileSession(canonicalPath: string): ReviewSession | undefined {
+    const active = this.getActiveSession();
+    if (active?.canonicalPath === canonicalPath) return active;
+    return this.listSessions().find((s) => s.canonicalPath === canonicalPath);
+  }
+
   createOrGetLocalFileSession(localFilePath: string): ReviewSession {
     const canonicalPath = normalizeLocalPath(path.resolve(localFilePath));
-    const existing = this.state.sessions.find((s) => s.canonicalPath === canonicalPath);
+    const existing = this.findLocalFileSession(canonicalPath);
     const contentHash = hashFileSha256(canonicalPath);
     const now = new Date().toISOString();
 
@@ -355,7 +354,6 @@ export class ReviewStore {
     commentId: string,
     patch: {
       body?: string;
-      tag?: CommentTag | null;
       capture?: CaptureAsset | null;
       attachments?: CaptureAsset[] | null;
       agentNote?: string | null;
@@ -364,7 +362,6 @@ export class ReviewStore {
     const c = this.state.comments.find((item) => item.id === commentId);
     if (!c) return null;
     if (patch.body !== undefined) c.body = patch.body;
-    if (patch.tag !== undefined) c.tag = patch.tag;
     if (patch.capture !== undefined) c.capture = patch.capture;
     if (patch.attachments !== undefined) c.attachments = patch.attachments;
     if (patch.agentNote !== undefined) c.agentNote = patch.agentNote;
@@ -530,12 +527,13 @@ export class ReviewStore {
 
   handleDocumentModified(canonicalPath: string): { session: ReviewSession; newHash: string } | null {
     const norm = normalizeLocalPath(path.resolve(canonicalPath));
-    const session = this.state.sessions.find((s) => s.canonicalPath === norm);
-    if (!session) return null;
     const newHash = hashFileSha256(norm);
-    if (!newHash || newHash === session.contentHash) return null;
+    if (!newHash) return null;
+    const outdated = this.state.sessions.filter((s) => s.canonicalPath === norm && s.contentHash !== newHash);
+    if (outdated.length === 0) return null;
 
-    session.contentHash = newHash;
+    const session = this.findLocalFileSession(norm) ?? outdated[0];
+    for (const item of outdated) item.contentHash = newHash;
     session.updatedAt = new Date().toISOString();
     this.flush();
     return { session, newHash };

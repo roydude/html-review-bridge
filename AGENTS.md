@@ -10,7 +10,7 @@ This repository (`roydude/html-review-bridge`) is a **public** open-source monor
 
 - `packages/core` (`@html-review-bridge/core`) — Shared types, review bundle serialization, and Markdown/JSON exporters.
 - `packages/mcp` (`@html-review-bridge/mcp`) — Local `stdio` MCP server exposing review sessions, comments, captures, and status updates.
-- `apps/desktop` (`@html-review-bridge/desktop`) — Electron desktop app (menu bar / system tray, Floating HUD & right-edge side-dock, screen capture overlay, OCR/window-info native helpers, Orca & Claude Code handoff).
+- `apps/desktop` (`@html-review-bridge/desktop`) — Electron desktop app (menu bar / system tray, Floating HUD & right-edge side-dock, screen capture overlay, HTML review window, OCR/window-info native helpers, Orca handoff).
 - `apps/extension` (`@html-review-bridge/extension`) — Optional Chrome/Edge MV3 DOM Booster extension.
 
 ## Mandatory Git Flow Branching Rules
