@@ -89,6 +89,7 @@ let viewer: HtmlViewer | null = null;
 let hubFocusCameFromViewer = false;
 let pendingDrawerView: 'list' | 'send' | null = null;
 let dropWatchTimer: ReturnType<typeof setInterval> | null = null;
+let dropZoneOpen = false;
 let storeFileWatcher: FSWatcher | null = null;
 let cleanupTimer: ReturnType<typeof setInterval> | null = null;
 let updateCheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -197,13 +198,18 @@ function watchForDrops(): void {
     }
     const cursor = screen.getCursorScreenPoint();
     const { x, y, width, height } = hubWindow.getBounds();
-    const bar = store.getSettings().hubMode === 'docked-right' ? HUB_DOCKED_BAR : HUB_FLOATING_BAR;
+    const docked = store.getSettings().hubMode === 'docked-right';
+    const bar = {
+      ...(docked ? HUB_DOCKED_BAR : HUB_FLOATING_BAR),
+      ...(dropZoneOpen ? (docked ? HUB_DOCKED_DROP_ZONE : HUB_FLOATING_DROP_ZONE) : {})
+    };
     const left = x + width - bar.right - bar.width;
     const top = y + height - bar.bottom - bar.height;
     const next = cursor.x >= left && cursor.x < left + bar.width && cursor.y >= top && cursor.y < top + bar.height;
     if (next === inside) return;
     inside = next;
     hubWindow.setIgnoreMouseEvents(!inside, { forward: true });
+    if (!inside && dropZoneOpen) hubWindow.webContents.send('hrb:drop-left');
   }, 200);
 }
 
@@ -231,6 +237,9 @@ const HUB_DOCKED_EXPANDED_WIDTH = 476;
 // Visible bar inside the collapsed window, measured from its bottom-right corner.
 const HUB_FLOATING_BAR = { right: 14, bottom: 14, width: 149, height: 44 };
 const HUB_DOCKED_BAR = { right: 0, bottom: 34, width: 48, height: 146 };
+// Size of the bar while a file is dragged over it. Matches .drop-open in styles.css.
+const HUB_FLOATING_DROP_ZONE = { width: 149, height: 82 };
+const HUB_DOCKED_DROP_ZONE = { width: 96, height: 146 };
 
 let hubExpandedState = false;
 let hubDragState: {
@@ -1151,6 +1160,9 @@ function registerIpcHandlers(): void {
     }
     hubWindow.setIgnoreMouseEvents(ignore, { forward: true });
     return true;
+  });
+  ipcMain.handle('hrb:set-drop-zone-open', (_evt, open: boolean) => {
+    dropZoneOpen = open;
   });
   ipcMain.handle('hrb:drag-hub-start', () => {
     if (!hubWindow || hubWindow.isDestroyed()) return false;

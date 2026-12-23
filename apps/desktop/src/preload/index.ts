@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('hrb', {
   setHubMode: (mode: 'floating' | 'docked-right', expanded?: boolean) =>
     ipcRenderer.invoke('hrb:set-hub-mode', mode, expanded),
   setIgnoreMouseEvents: (ignore: boolean) => ipcRenderer.invoke('hrb:set-ignore-mouse-events', ignore),
+  setDropZoneOpen: (open: boolean) => ipcRenderer.invoke('hrb:set-drop-zone-open', open),
   dragHubStart: () => ipcRenderer.invoke('hrb:drag-hub-start'),
   dragHubMove: () => ipcRenderer.invoke('hrb:drag-hub-move'),
   dragHubEnd: () => ipcRenderer.invoke('hrb:drag-hub-end'),
@@ -77,6 +78,11 @@ contextBridge.exposeInMainWorld('hrb', {
     const listener = (_event: unknown, view: 'list' | 'send' | 'close') => cb(view);
     ipcRenderer.on('hrb:drawer-request', listener);
     return () => ipcRenderer.removeListener('hrb:drawer-request', listener);
+  },
+  onDropLeft: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on('hrb:drop-left', listener);
+    return () => ipcRenderer.removeListener('hrb:drop-left', listener);
   },
   onStateUpdated: (cb: () => void) => {
     const listener = () => cb();

@@ -38,7 +38,7 @@ writeFileSync(
     {
       name: 'html-review-bridge',
       productName: 'HTML Review Bridge',
-      version: '1.1.4',
+      version: '1.1.5',
       type: 'module',
       main: './dist/main/index.js'
     },
@@ -165,7 +165,7 @@ setPlist('CFBundleName', 'HTML Review Bridge');
 setPlist('CFBundleDisplayName', 'HTML Review Bridge');
 setPlist('CFBundleIdentifier', 'com.htmlreviewbridge.app');
 setPlist('CFBundleIconFile', 'icon.icns');
-setPlist('CFBundleShortVersionString', '1.1.4');
+setPlist('CFBundleShortVersionString', '1.1.5');
 setPlist('NSAppleEventsUsageDescription', 'HTML Review Bridge reads the active browser tab title and URL when you capture a review area.');
 setPlist('NSScreenCaptureUsageDescription', 'HTML Review Bridge needs Screen Recording permission to capture selected review areas and run offline local OCR.');
 
