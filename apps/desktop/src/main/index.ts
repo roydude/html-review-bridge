@@ -30,6 +30,13 @@ import {
   sendBundleToOrca
 } from './agent-bridge.js';
 import { clipboardPath, exportBundleToFolder, exportSingleCommentForCopy } from './exporter.js';
+import {
+  readLaunchAtLogin,
+  reconcileLaunchAtLogin,
+  setLaunchAtLogin,
+  wasLaunchedAtLogin,
+  type LoginItemHost
+} from './login-item.js';
 import { NativeBridgeServer } from './native-bridge.js';
 import { saveScreenComment, type ScreenCommentInput } from './screen-comment.js';
 import {
@@ -52,6 +59,7 @@ import { DocumentWatcher } from './watcher.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER_URL = pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
 const PRELOAD_PATH = getPreloadPath(__dirname);
+const LOGIN_ITEM_HOST: LoginItemHost = { app, platform: process.platform, execPath: process.execPath };
 
 let tray: Tray | null = null;
 let hubWindow: BrowserWindow | null = null;
@@ -1042,6 +1050,18 @@ function registerIpcHandlers(): void {
     }
   );
 
+  // Kept out of hrb:get-state: the OS lookup is synchronous and the hub polls state often.
+  ipcMain.handle('hrb:get-launch-at-login', () => readLaunchAtLogin(LOGIN_ITEM_HOST));
+
+  ipcMain.handle('hrb:set-launch-at-login', (_evt, enabled: boolean) => {
+    const next = setLaunchAtLogin(LOGIN_ITEM_HOST, store, enabled === true);
+    // macOS keeps a login item off once the user disabled it there; only System Settings can re-enable it.
+    if (enabled === true && next.blockedByOs && process.platform === 'darwin') {
+      void shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension');
+    }
+    return next;
+  });
+
   ipcMain.handle('hrb:open-screen-permission-settings', async () => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.close();
@@ -1315,6 +1335,7 @@ app.whenReady().then(() => {
   // once and proactively show the Settings permission card (similar to Orca's post-update flow).
   const currentFingerprint = getCurrentBuildFingerprint(app.getVersion());
   const prevFingerprint = store.getSettings().lastSeenBuildFingerprint ?? null;
+  reconcileLaunchAtLogin(LOGIN_ITEM_HOST, store, currentFingerprint);
   const requestPermissionOnLaunch = process.platform === 'darwin' && process.argv.includes(REQUEST_SCREEN_PERMISSION_ARG);
   let openSettingsForPermission = requestPermissionOnLaunch;
 
@@ -1337,7 +1358,9 @@ app.whenReady().then(() => {
     store.updateSettings({ lastSeenBuildFingerprint: currentFingerprint });
   }
 
-  if (store.listSessions().length === 0 || openSettingsForPermission) {
+  // Skip the getting-started window on sign-in launches so it does not reappear after every reboot.
+  const showGettingStarted = store.listSessions().length === 0 && !wasLaunchedAtLogin(LOGIN_ITEM_HOST, process.argv);
+  if (showGettingStarted || openSettingsForPermission) {
     openOnboardingWindow();
     if (store.listSessions().length > 0) {
       showOrUpdateHub(false);

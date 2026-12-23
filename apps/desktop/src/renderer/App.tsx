@@ -21,6 +21,7 @@ import {
   Moon,
   PackageOpen,
   Pencil,
+  Power,
   RefreshCw,
   RotateCcw,
   Send,
@@ -31,7 +32,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage, CommentRecord, ExportBundle, Rect } from '@html-review-bridge/core';
 import orcaIconUrl from './assets/orca-icon.png';
-import type { CapturePreviewResult, DesktopState, HubMode, SnapshotPayload, SubmitKeyMode } from './global.d.js';
+import type { CapturePreviewResult, DesktopState, HubMode, LaunchAtLoginState, SnapshotPayload, SubmitKeyMode } from './global.d.js';
 import type { OpenHtmlResult } from '../main/viewer.js';
 import { OrcaTarget } from './AgentIcon.js';
 import { getCopy, type RendererCopy } from './i18n.js';
@@ -1770,6 +1771,7 @@ function OnboardingView() {
   const [permResetDone, setPermResetDone] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
+  const [launchAtLogin, setLaunchAtLogin] = useState<LaunchAtLoginState | null>(null);
 
   const loadState = () => {
     void window.hrb.getState().then((s) => {
@@ -1778,6 +1780,7 @@ function OnboardingView() {
       document.documentElement.lang = s.settings.language ?? 'en';
       document.documentElement.setAttribute('data-hud-theme', s.settings.theme);
     });
+    void window.hrb.getLaunchAtLogin().then(setLaunchAtLogin);
   };
 
   useEffect(() => {
@@ -1925,6 +1928,36 @@ function OnboardingView() {
           >
             한국어
           </button>
+        </div>
+      </div>
+
+      <div className="onboard-card">
+        <div style={{ minWidth: 0 }}>
+          <strong style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Power size={14} />
+            <span>{t.settings.launchAtLoginTitle}</span>
+          </strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--hud-text-2)' }}>
+            {launchAtLogin && !launchAtLogin.supported
+              ? t.settings.launchAtLoginUnsupportedHint
+              : launchAtLogin?.blockedByOs
+              ? t.settings.launchAtLoginBlockedHint
+              : t.settings.launchAtLoginDesc}
+          </p>
+        </div>
+        <div className="lang-switch" role="group" aria-label={t.settings.launchAtLoginTitle}>
+          {[true, false].map((on) => (
+            <button
+              key={String(on)}
+              type="button"
+              className={`lang-switch-btn ${launchAtLogin?.supported && launchAtLogin.enabled === on ? 'active' : ''}`}
+              aria-pressed={launchAtLogin?.supported ? launchAtLogin.enabled === on : undefined}
+              disabled={!launchAtLogin?.supported}
+              onClick={async () => setLaunchAtLogin(await window.hrb.setLaunchAtLogin(on))}
+            >
+              {on ? t.settings.launchAtLoginOn : t.settings.launchAtLoginOff}
+            </button>
+          ))}
         </div>
       </div>
 
